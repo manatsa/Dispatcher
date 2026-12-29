@@ -49,7 +49,7 @@ export async function open(agents, { width = 132, height = 38, fresh = true, at,
   fs.writeFileSync(path.join(top, 'how.json'), '{}');
   for (const [name, how] of Object.entries(agents)) install(name, how);
   const old = {};
-  const env = { PATH: `${path.join(top, 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: path.join(top, 'user'), USERPROFILE: path.join(top, 'user'), OPENFACTORY_HOME: path.join(top, 'home'), CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined };
+  const env = { PATH: `${path.join(top, 'bin')}${path.delimiter}/usr/bin${path.delimiter}/bin`, HOME: path.join(top, 'user'), USERPROFILE: path.join(top, 'user'), DISPATCHER_HOME: path.join(top, 'home'), CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined };
   for (const [k, v] of Object.entries(env)) { old[k] = process.env[k]; if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   const folder = at === 'home' ? path.join(top, 'user') : path.join(top, 'user/my-app');
   const screens = [];

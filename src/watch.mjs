@@ -5,7 +5,7 @@ const num = (x) => typeof x === 'number' && Number.isFinite(x);
 const table = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
 const HOUR = 3_600_000;
 
-/** What OpenFactory counts by itself, from Git or a team's own list. */
+/** What Dispatcher counts by itself, from Git or a team's own list. */
 export const COUNTED = ['to-land', 'repairs', 'taken-back'];
 
 /** What keeps a limit from being read, or null. */

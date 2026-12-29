@@ -73,7 +73,7 @@ function countsIn(file, agent) {
   return is;
 }
 
-/** Every answer and every step that ended, from OpenFactory's own records. What the person stopped tells nothing about an agent. */
+/** Every answer and every step that ended, from Dispatcher's own records. What the person stopped tells nothing about an agent. */
 export function ownWork({ chats = [], tasks = [] }) {
   return [
     ...chats.flatMap((c) => c.turns.filter((t) => !t.running && !t.stopped && t.began).map((t) => {

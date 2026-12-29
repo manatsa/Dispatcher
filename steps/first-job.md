@@ -11,7 +11,7 @@ All four, or the job isn't finished, however good the page looks:
 - **One command checks it.** It starts the real program, uses it, and tests each rule that must never be wrong. You saw it pass, and you saw it fail
   with each rule broken in a copy.
 - `AGENTS.md` is still there with all its parts, plus Product, Design, Security, Commands and "Check your work". Only "First job" is gone.
-- You ran `openfactory check`. What still fails needs the person, like a repo online, and your report says so.
+- You ran `dispatcher check`. What still fails needs the person, like a repo online, and your report says so.
 
 ## Steps
 
@@ -23,13 +23,13 @@ All four, or the job isn't finished, however good the page looks:
    If it has a port or saves data, both can be set from outside, so the check can use its own. Two kinds of rules have a trap:
    - **Dates:** "today" is the day in the person's time zone, not in UTC. Let the test set the time and the zone, and try 23:30 and 00:30.
    - **Limits:** two requests at the same moment must not both get the last place. Test it by sending several at once.
-3. **Finish `AGENTS.md`** with `openfactory guide build`: Product, Design and Security from their answers, with *(guess)* on what you
+3. **Finish `AGENTS.md`** with `dispatcher guide build`: Product, Design and Security from their answers, with *(guess)* on what you
    concluded; the commands you ran; and "Check your work". Then take out the part "First job", and nothing else. Write the CI job too: it waits there for the day
    the project gets a remote.
-4. **Prove it** with step 4 of `openfactory guide setup`. Run the check, then break each rule in a temporary copy of the program and see the
+4. **Prove it** with step 4 of `dispatcher guide setup`. Run the check, then break each rule in a temporary copy of the program and see the
    check fail. The program already breaks a rule? Then fix the program: it is yours. An audit that passes doesn't show that the program is
    there and runs: only this does.
 5. **Report** with step 5 of the same guide. Where the code will live online, schedules and a merge rule on the server need the person: give
    the exact step for each.
 
-`openfactory` here means `npx --yes github:AgentlyLabs/openfactory#v1.23.0`.
+`dispatcher` here means `npx --yes github:manatsa/Dispatcher#v1.23.0`.

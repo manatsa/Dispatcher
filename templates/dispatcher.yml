@@ -1,5 +1,5 @@
-# Tests the project against the OpenFactory standard, so the setup stays true.
-name: OpenFactory
+# Tests the project against the Dispatcher standard, so the setup stays true.
+name: Dispatcher
 on:
   push:
     branches: [main]
@@ -14,4 +14,4 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: npx --yes github:AgentlyLabs/openfactory#v1.23.0 check
+      - run: npx --yes github:manatsa/Dispatcher#v1.23.0 check

@@ -19,7 +19,7 @@ export const missingLine = (m) => ({ id: `missing:${m.agent}`, of: m, title: `In
 /** The page of one that is not installed. The command stands alone on its line, so it can be marked and copied. */
 export const installPage = (m, width) => [bold(`Install ${m.title}`), '', ...(m.install
   ? [...whole('1. Open another terminal window and run this line. It is from its own docs:', width), '', `   ${ink(m.install, 'pink')}`, '', ...whole('2. Come back here. This page looks again by itself, and then you can sign in.', width), '', dim(cut(`Its docs: ${m.docs}`, width))]
-  : [...whole('1. Its own page says how to install it on this computer:', width), '', `   ${ink(m.docs, 'pink')}`, '', ...whole('2. Come back here. This page looks again by itself, and then you can sign in.', width)]), '', dim(cut('OpenFactory installs nothing by itself.', width))];
+  : [...whole('1. Its own page says how to install it on this computer:', width), '', `   ${ink(m.docs, 'pink')}`, '', ...whole('2. Come back here. This page looks again by itself, and then you can sign in.', width)]), '', dim(cut('Dispatcher installs nothing by itself.', width))];
 
 /** The lines of "Connect your AI": what is here, then what is not, and the last one goes on. */
 export function connectLines(lines, missing = [], held = []) {
@@ -38,7 +38,7 @@ export function nextStep(lines) {
  *  account said who it is, since one of these could be the same. */
 export const heldLines = (held = [], accounts = []) => { const all = held.filter((f) => !accounts.some((a) => a.agent === f.agent && (Object.values(a.env ?? {}).includes(f.home) || (f.same && a.same === f.same) || ((a.state === 'asking' || a.counting) && !a.added && !a.same)))); return [...(all.length > 1 ? [{ id: 'held:all', take: all, act: { take: all }, title: `Add all ${all.length}`, parts: [], acts: [] }] : []), ...all.map((f) => ({ id: `held:${f.home}`, take: [f], act: { take: [f] }, held: f, title: `Add ${f.name}`, parts: [], acts: [] }))]; };
 export const heldRows = (lines, here, width) => (lines.length ? beside(width, { title: 'Already signed in on this computer', tone: lines.some(here) ? 'pink' : 'dim', lines: (w) => [...lines.map((l) => pick(here(l), ends(l.held ? `${pad(cut(`${mark(l.held.agent)} ${brandName(l.held.agent)} ${l.held.name}`, 22), 24)}${dim(cut([l.held.who, l.held.plan].filter(Boolean).join(' · '), Math.max(8, w - 40)))}` : `${ink('+', 'pink')} ${bold(l.title)}`, here(l) ? `${pill('Enter', 'pink')} ${bold('add')}` : '', w))), dim(cut('You do not sign in again. Each one stays where it is.', w))] }) : []);
-const mind = "You sign in with each company's app. OpenFactory never sees a password and sends nothing.";
+const mind = "You sign in with each company's app. Dispatcher never sees a password and sends nothing.";
 export const CONNECT_WIDTH = 92;
 export function connectPage(lines, { line, tick, low }, width) {
   const here = (l) => lines[line] === l;

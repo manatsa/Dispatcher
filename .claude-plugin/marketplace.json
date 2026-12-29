@@ -1,8 +1,8 @@
 {
-  "name": "agentlylabs",
-  "description": "Open source tools for coding agents, by Agently",
-  "owner": { "name": "Agently" },
+  "name": "acad",
+  "description": "Open source tools for coding agents, by Acad",
+  "owner": { "name": "Acad" },
   "plugins": [
-    { "name": "openfactory", "source": "./", "description": "Set up a project so any coding agent can find work in it, build it, check it and ship it." }
+    { "name": "dispatcher", "source": "./", "description": "Set up a project so any coding agent can find work in it, build it, check it and ship it." }
   ]
 }

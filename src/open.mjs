@@ -1,4 +1,4 @@
-// The loop behind `openfactory open`: keys in, screens out.
+// The loop behind `dispatcher open`: keys in, screens out.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -617,7 +617,7 @@ export function show(factories, cli, { env = process.env, folder, view: first, f
       });
       signing = a.name;
       try { openWith(a, { signIn: true }); } catch (e) { if (isNew) leaveAccount(a); throw e; }
-      lend({ ...openWith(a, { signIn: true }), folder: home(), tell: `${a.title} signs you in here, in its own way. Ctrl c brings you back to OpenFactory.`, after: () => { state = { ...state, note: `· Looking whether ${who} is signed in …`, on: isNew ? state.on : `account:${a.name}` }; if (isNew) askAccount(a).then(came, () => came(a)); else look0(); } });
+      lend({ ...openWith(a, { signIn: true }), folder: home(), tell: `${a.title} signs you in here, in its own way. Ctrl c brings you back to Dispatcher.`, after: () => { state = { ...state, note: `· Looking whether ${who} is signed in …`, on: isNew ? state.on : `account:${a.name}` }; if (isNew) askAccount(a).then(came, () => came(a)); else look0(); } });
     };
     // One whose screen ended before it knew what came of it is asked again now.
     const settleOld = () => { for (const a of unsettled()) askAccount(a).then((x) => { if (left || x.state === 'gone') return; if (x.state === 'out') leaveAccount(a); else { keepAccount(a); asking = false; readAccounts(); } }).catch(() => {}); }; // the next start looks once more

@@ -12,7 +12,7 @@ import { CLI, project } from './helpers.mjs';
 
 const role = (more) => `---\nname: R\ndoes: works\n${more}---\n`;
 const PAGE = '---\nname: Page\ndoes: a\nstarts: b\ndone: c\n---\n## Agree\n- By: lead\n## Write\n- By: writer\n## Read\n- By: editor\n- Next: write, when it is wrong\n- Next: publish, when it is fine\n## Publish\n- By: lead\n- Asks: the person\n';
-const FILES = { 'factory/factory.json': '{"openfactory":1,"name":"news"}', 'factory/roles/lead.md': role(''), 'factory/roles/writer.md': role('edits: yes\n'), 'factory/roles/editor.md': role('reviews: yes\n'), 'factory/workflows/page.md': PAGE };
+const FILES = { 'factory/factory.json': '{"dispatcher":1,"name":"news"}', 'factory/roles/lead.md': role(''), 'factory/roles/writer.md': role('edits: yes\n'), 'factory/roles/editor.md': role('reviews: yes\n'), 'factory/workflows/page.md': PAGE };
 // A team that writes no code. Each worker is a small program: it sees what it was told as argv[1].
 function rig(writer, editor, files = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-flow-'));
@@ -20,7 +20,7 @@ function rig(writer, editor, files = {}) {
   fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: process.execPath, run: { builder: as(writer), reviewer: as(editor) } }] }));
   const dir = project({ ...FILES, ...files });
   for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
-  const run = (...args) => spawnSync(process.execPath, [CLI, 'run', ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, OPENFACTORY_HOME: home } });
+  const run = (...args) => spawnSync(process.execPath, [CLI, 'run', ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, DISPATCHER_HOME: home } });
   const id = () => fs.readdirSync(path.join(home, 'runs'))[0];
   const steps = () => fs.readdirSync(path.join(home, 'runs', id())).filter((f) => /^\d+\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(path.join(home, 'runs', id(), f), 'utf8'))).map((s) => [s.step, s.role, s.next ?? s.ask ?? s.why]);
   return { home, dir, run, id, steps };
@@ -128,7 +128,7 @@ test('the pages count as they were committed, whatever lies in the folder', () =
   assert.match(r.run('x', '--workflow', 'new').stderr, /No workflow called new\. There are: page/);
   assert.doesNotMatch(r.run('x', '--workflow', 'page').stderr, /not committed yet|No workflow/);
   const none = rig(WRITE, WRITE, { 'factory/factory.json': '{}' });
-  fs.writeFileSync(path.join(none.dir, 'factory/factory.json'), '{"openfactory":1}');
+  fs.writeFileSync(path.join(none.dir, 'factory/factory.json'), '{"dispatcher":1}');
   assert.match(none.run('x', '--workflow', 'page').stderr, /not committed yet/);
 });
 

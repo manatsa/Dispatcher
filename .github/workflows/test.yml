@@ -35,7 +35,7 @@ jobs:
           file=$(npm pack --silent --pack-destination "$RUNNER_TEMP")
           mkdir "$RUNNER_TEMP/try" && cd "$RUNNER_TEMP/try" && npm init -y > /dev/null
           npm install --silent --ignore-scripts "../$file"
-          npx --no-install openfactory --version
+          npx --no-install dispatcher --version
   # GitHub often has no Mac free and cancels the job, so the merge doesn't wait for it: a maintainer runs the tests on a Mac.
   mac:
     if: github.event_name == 'pull_request'

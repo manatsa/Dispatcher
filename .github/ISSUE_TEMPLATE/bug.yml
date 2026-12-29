@@ -10,7 +10,7 @@ body:
     attributes: { label: What you expected }
     validations: { required: true }
   - type: input
-    attributes: { label: Versions, description: "From openfactory --version and node --version, and your system" }
+    attributes: { label: Versions, description: "From dispatcher --version and node --version, and your system" }
     validations: { required: true }
   - type: input
     attributes: { label: Which agent, description: "Claude Code, Codex or another one, if it was part of it" }

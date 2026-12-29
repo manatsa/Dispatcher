@@ -5,11 +5,11 @@
   <img src="../assets/how-it-works-light.webp" width="100%" alt="The audit lists the files of your project with git, reads them as text, judges nine rows and reports. It never runs your code, never uses the network and never writes.">
 </picture>
 
-OpenFactory has two parts, and it matters which one does what:
+Dispatcher has two parts, and it matters which one does what:
 
 | | The audit | The setup |
 |---|---|---|
-| **Who does it** | A small program, `openfactory` | Your own coding agent, following [the steps](../steps/setup.md) |
+| **Who does it** | A small program, `dispatcher` | Your own coding agent, following [the steps](../steps/setup.md) |
 | **What it can know** | What stands in files: a command exists, a setting is ignored, a rule is gone | Whether it is any good: it runs the app, breaks a rule, asks you |
 | **May it change things** | Never | Told to, only after your yes, and only the files it named |
 | **Same input, same result** | Yes, on the same day and git state | No, it is an agent |
@@ -64,7 +64,7 @@ You run this because of a link, on a project you care about. What holds each pro
 | Promise | How | Test |
 |---|---|---|
 | Runs none of your code | Apart from `run`, an agent, a chat or a sign-in you start from the screen, the agents that say how much of your plan is used, and a status command you wrote down in your home folder for `open`, it starts one program, `git` (and for `open` also `ps`, to see which agents are alive, on a Mac `sysctl` once, to know when it last woke up, on Windows PowerShell when you stop an agent, to be sure that it is that one, and `git` and `npm` to look for a newer version, from outside every project), found outside your project, with the hooks, helper programs and remotes from your git settings switched off | `nothing is fetched, and no program of the project is started` |
-| Sends nothing | There is no network code in the source. The screen asks `git` and `npm` for the public list of versions, and says nothing about you; `OPENFACTORY_NO_UPDATE_CHECK=1` turns that off | `the package runs nothing on install and depends on nothing` |
+| Sends nothing | There is no network code in the source. The screen asks `git` and `npm` for the public list of versions, and says nothing about you; `DISPATCHER_NO_UPDATE_CHECK=1` turns that off | `the package runs nothing on install and depends on nothing` |
 | The audit writes nothing | Only `new` and `setup` make files in a project. `run` and `open` keep their notes in your home folder, and `run` its work in a worktree there. No code renames anything, and only a chat or the note of a hidden project is ever deleted, when a person asks | `the package runs nothing on install and depends on nothing` |
 | A setup changes no file of yours | It opens each file as a new one, which fails when one is there, and follows no link out of the project | `the building blocks never replace a file or leave the project` |
 | Stays in the folder | Every path is resolved before it is read | `nothing outside the project is read, and nothing endless` |

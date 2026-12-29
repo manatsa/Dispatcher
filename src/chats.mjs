@@ -1,5 +1,5 @@
 // Chats inside the screen. A person's own agent answers each message in one run of its own, and goes on with the same session at the next one. What
-// it reports goes straight into a file under ~/.openfactory/chats/, so an answer is finished even when the screen is closed.
+// it reports goes straight into a file under ~/.dispatcher/chats/, so an answer is finished even when the screen is closed.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -17,7 +17,7 @@ const ID = /^\d{12}-[a-z0-9-]{1,40}$/;
 const json = (t) => { try { return JSON.parse(t); } catch { return null; } };
 const read = (file) => { try { return head(file, 8_000_000); } catch { return ''; } };
 /** Our own command, which a chat about the setup of a project needs again and again. */
-export const OURS = (version) => ['', `#v${version}`].map((v) => `Bash(npx --yes github:AgentlyLabs/openfactory${v}:*)`);
+export const OURS = (version) => ['', `#v${version}`].map((v) => `Bash(npx --yes github:manatsa/Dispatcher${v}:*)`);
 
 /** Whether an agent can be told what it may do, and to work by itself. */
 export const canAllow = (id) => !!AGENTS.find((a) => a.id === id)?.chat?.ask?.allow;
@@ -59,7 +59,7 @@ const ENDING = 'What the last answer started is just being ended. Try again in a
 /** Whether something the last answer started runs on, although it holds nothing back any more. */
 export const leaves = (chat) => { const t = chat.turns.at(-1); return !!t?.left && !t.lingers && lives(-t.left, t); };
 const WAIT = /^wait-(\d+)\.json$/;
-const CLOSED = 'OpenFactory was closed just before it was sent';
+const CLOSED = 'Dispatcher was closed just before it was sent';
 const HAND_MS = 5000; // sending takes a moment, and longer than this only when the screen that did it is gone
 const newest = (files, start) => Math.max(0, ...files.filter((f) => f.startsWith(start)).map((f) => parseInt(f.slice(start.length), 10) || 0));
 /* A waiting message is `wait-1.json`, and nothing about it is ever replaced. Each change the person makes to it is one more file, `wait-1.to-1.json`.

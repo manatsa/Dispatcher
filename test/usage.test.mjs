@@ -11,7 +11,7 @@ import { count, countedBefore, lastDays, many, named, sumOf } from '../src/usage
 const now = new Date(2026, 11, 26, 15).getTime();
 const at = (daysAgo) => new Date(2026, 11, 26 - daysAgo, 12).toISOString();
 const answer = (id, daysAgo, model = 'opus', n = 10) => JSON.stringify({ type: 'assistant', timestamp: at(daysAgo), message: { id, model, usage: { input_tokens: n, cache_creation_input_tokens: 5, cache_read_input_tokens: 100, output_tokens: 7 }, content: [{ type: 'text', text: 'a secret plan' }] } });
-const spot = () => { const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'of-usage-'))); process.env.OPENFACTORY_HOME = path.join(top, 'home'); fs.mkdirSync(path.join(top, 'projects', 'p'), { recursive: true }); return { top, dir: path.join(top, 'projects') }; };
+const spot = () => { const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'of-usage-'))); process.env.DISPATCHER_HOME = path.join(top, 'home'); fs.mkdirSync(path.join(top, 'projects', 'p'), { recursive: true }); return { top, dir: path.join(top, 'projects') }; };
 // The counts of a day: [new, from the cache, written, answers] for each project and model.
 const all = (days) => Object.values(days).flatMap((d) => Object.values(d)).flatMap((d) => Object.values(d)).reduce((n, m) => n + m[3], 0);
 
@@ -101,7 +101,7 @@ test('two windows that count at the same time both come to the same number', asy
   const { top, dir } = spot();
   for (let i = 0; i < 30; i += 1) fs.writeFileSync(path.join(dir, 'p', `${i}.jsonl`), `${answer(`x${i}`, i % 3)}\n`);
   const code = `import('${new URL('../src/usage.mjs', import.meta.url)}').then(({ count }) => { const d = count('claude', ${JSON.stringify(dir)}, { now: ${now} }); console.log(d.by.reduce((n, x) => n + x.tokens, 0)); })`;
-  const go = () => new Promise((done) => { execFile(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, OPENFACTORY_HOME: path.join(top, 'home') } }, (e, out) => done(e ? String(e) : out.trim())); });
+  const go = () => new Promise((done) => { execFile(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, DISPATCHER_HOME: path.join(top, 'home') } }, (e, out) => done(e ? String(e) : out.trim())); });
   assert.deepEqual(await Promise.all([go(), go()]), ['3660', '3660']);
   assert.equal(all(count('claude', dir, { now }).days), 30);
 });

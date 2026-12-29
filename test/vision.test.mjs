@@ -138,7 +138,7 @@ test('what an agent was not allowed to do is shown whole, and y allows exactly t
 });
 
 test('what was allowed holds in its chat only, and working by itself until it is taken back', { skip: process.platform === 'win32' }, async () => {
-  const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'of-allow-'))); process.env.OPENFACTORY_HOME = path.join(top, 'home');
+  const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'of-allow-'))); process.env.DISPATCHER_HOME = path.join(top, 'home');
   const file = path.join(top, 'agent.mjs');
   fs.writeFileSync(file, `#!${process.execPath}\nimport fs from 'node:fs';fs.readFileSync(0);fs.appendFileSync(${JSON.stringify(path.join(top, 'calls'))}, JSON.stringify(process.argv.slice(2)) + '\\n');console.log(JSON.stringify({ type: 'result', is_error: false }));`, { mode: 0o755 });
   const who = { name: 'claude-code', agent: 'claude-code', title: 'Claude Code', env: {} };

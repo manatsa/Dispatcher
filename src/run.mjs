@@ -9,7 +9,7 @@ import { answerOf, canRead } from './events.mjs';
 import { clean, cleanLines as lines } from './keys.mjs';
 import { git, program } from './read.mjs';
 
-export const home = () => path.resolve(process.env.OPENFACTORY_HOME ?? path.join(os.homedir(), '.openfactory'));
+export const home = () => path.resolve(process.env.DISPATCHER_HOME ?? path.join(os.homedir(), '.dispatcher'));
 // An app may keep its program outside the PATH, so a worker can name the whole path. Never one inside the project.
 export const find = (command, dir) => {
   if (!path.isAbsolute(command)) return program(command, dir);
@@ -151,7 +151,7 @@ function state(work, index) {
 
 /** Without what says that we were started from inside an agent's session. */
 export const apart = (env) => Object.fromEntries(Object.entries(env).filter(([k]) => !/^CLAUDE(CODE|_SESSION_ID|_CODE_(ENTRYPOINT|SESSION_ID))$/.test(k)));
-const NOWHERE = 'openfactory-never-pushes::';
+const NOWHERE = 'dispatcher-never-pushes::';
 /** Git's own settings for a worker that must not push, whatever starts Git: every address leads nowhere when something is pushed there.
  *  The longest rule wins in Git, so each remote's whole address is one too, before a shorter one of the person's own. A remote with an
  *  address only for pushing goes by no rule: it gets another one, and the empty one takes back what was set (Git 2.46). */
@@ -252,7 +252,7 @@ export function start(dir, task, { now = new Date(), ...more } = {}) {
   let real = home();
   while (!fs.existsSync(real)) real = path.dirname(real);
   const inside = path.relative(fs.realpathSync.native(top), path.join(fs.realpathSync.native(real), path.relative(real, home())));
-  if (!inside.startsWith('..') && !path.isAbsolute(inside)) stop(`${home()} is inside the project. Set OPENFACTORY_HOME to a folder outside it.`);
+  if (!inside.startsWith('..') && !path.isAbsolute(inside)) stop(`${home()} is inside the project. Set DISPATCHER_HOME to a folder outside it.`);
   const words = task.toLowerCase().match(/[a-z0-9]+/g)?.join('-').slice(0, 24).replace(/-$/, '') ?? 'task';
   const first = `${now.toISOString().slice(2, 19).replace(/\D/g, '')}-${words}`;
   const runs = path.join(home(), 'runs');
@@ -263,8 +263,8 @@ export function start(dir, task, { now = new Date(), ...more } = {}) {
     try { fs.mkdirSync(at, { mode: 0o700 }); break; } catch (e) { if (e.code !== 'EEXIST' || n > 99) throw e; }
     [id, at] = [`${first}-${n}`, path.join(runs, `${first}-${n}`)];
   }
-  out(top, 'worktree', 'add', '-q', '-b', `openfactory-${id}`, path.join(at, 'work'), base);
-  put(path.join(at, 'task.json'), JSON.stringify({ id, task, project: top, base, branch: `openfactory-${id}`, folder: out(dir, 'rev-parse', '--show-prefix'), submodules: fs.existsSync(path.join(top, '.gitmodules')), ...more }, null, 2));
+  out(top, 'worktree', 'add', '-q', '-b', `dispatcher-${id}`, path.join(at, 'work'), base);
+  put(path.join(at, 'task.json'), JSON.stringify({ id, task, project: top, base, branch: `dispatcher-${id}`, folder: out(dir, 'rev-parse', '--show-prefix'), submodules: fs.existsSync(path.join(top, '.gitmodules')), ...more }, null, 2));
   return { ...load(id), left: out(top, 'status', '--porcelain') !== '' };
 }
 

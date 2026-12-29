@@ -1,9 +1,9 @@
-# How OpenFactory is maintained
+# How Dispatcher is maintained
 
 For maintainers, and for anyone who builds on the standard and wants to know how it changes.
 
 ## Who decides
-Agently maintains it. A person decides every merge, release and change to the standard. Agents do much of the work and never decide these.
+Acad maintains it. A person decides every merge, release and change to the standard. Agents do much of the work and never decide these.
 
 ## What GitHub holds for us
 - Changes land on `development`: a maintainer puts the pull request into the merge queue, which is the yes to it, and the queue runs the four
@@ -28,7 +28,7 @@ Agently maintains it. A person decides every merge, release and change to the st
 ## Every week
 [A scheduled job](.github/workflows/upkeep.yml) runs the tests and `npm run upkeep`. It opens one issue when something needs a person:
 - an agent's file in `agents/` was last checked against that agent's docs more than 40 days ago,
-- an answer in `.openfactory.json` is close to its 180 days,
+- an answer in `.dispatcher.json` is close to its 180 days,
 - the tests fail on `main`.
 
 It closes that issue once nothing is due. Closed by hand while something still is, it comes back the next Monday.

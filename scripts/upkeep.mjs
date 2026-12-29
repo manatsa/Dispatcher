@@ -16,8 +16,8 @@ export function upkeep(root, now = Date.now()) {
     if (!day || Number.isNaN(daysSince(day, now))) due.push(`agents/${file} doesn't say when it was checked against the agent's docs.`);
     else if (daysSince(day, now) > AGENT_DAYS) due.push(`agents/${file} was last checked on ${day}. Read that agent's docs again.`);
   }
-  const { answers = {} } = JSON.parse(fs.readFileSync(path.join(root, '.openfactory.json'), 'utf8'));
-  for (const [row, { on }] of Object.entries(answers)) if (!(daysSince(on, now) <= ANSWER_DAYS)) due.push(`.openfactory.json: the answer for ${row} is from ${on}. Look whether it still holds.`);
+  const { answers = {} } = JSON.parse(fs.readFileSync(path.join(root, '.dispatcher.json'), 'utf8'));
+  for (const [row, { on }] of Object.entries(answers)) if (!(daysSince(on, now) <= ANSWER_DAYS)) due.push(`.dispatcher.json: the answer for ${row} is from ${on}. Look whether it still holds.`);
   return due;
 }
 

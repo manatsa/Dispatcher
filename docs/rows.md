@@ -1,6 +1,6 @@
 # The nine rows, with examples
 
-For each row: why it is there, what a failing project looks like, and a small example that passes. The lines under **Fails** are what `openfactory` prints for that row.
+For each row: why it is there, what a failing project looks like, and a small example that passes. The lines under **Fails** are what `dispatcher` prints for that row.
 **The tests run these examples** ([test/docs.test.mjs](../test/docs.test.mjs)): with a `package.json`, one test file, a `CLAUDE.md` that holds `@AGENTS.md` and a git
 remote, the passing ones together make a project that meets the standard.
 

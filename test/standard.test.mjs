@@ -9,7 +9,7 @@ import { ROWS } from '../src/standard.mjs';
 import { ROOT } from './helpers.mjs';
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n');
-const pages = ['README.md', 'AGENTS.md', 'llms.txt', 'STANDARD.md', 'CONTRIBUTING.md', 'steps/agent-block.md', 'steps/setup.md', 'steps/build.md', 'steps/new-project.md', 'steps/first-job.md', 'steps/fix.md', 'skills/openfactory/SKILL.md', 'SPEC.md', 'docs/rows.md', 'docs/how-it-works.md', 'docs/factory.md', 'docs/example.md', 'docs/measurements.md', ...fs.readdirSync(AGENTS_DIR).map((f) => `agents/${f}`)];
+const pages = ['README.md', 'AGENTS.md', 'llms.txt', 'STANDARD.md', 'CONTRIBUTING.md', 'steps/agent-block.md', 'steps/setup.md', 'steps/build.md', 'steps/new-project.md', 'steps/first-job.md', 'steps/fix.md', 'skills/dispatcher/SKILL.md', 'SPEC.md', 'docs/rows.md', 'docs/how-it-works.md', 'docs/factory.md', 'docs/example.md', 'docs/measurements.md', ...fs.readdirSync(AGENTS_DIR).map((f) => `agents/${f}`)];
 
 test('the audit tests exactly the rows of STANDARD.md', () => {
   let station;
@@ -40,7 +40,7 @@ test('one version everywhere', () => {
   const { version } = JSON.parse(read('package.json'));
   assert.equal(JSON.parse(read('.claude-plugin/plugin.json')).version, version);
   assert.match(read('CHANGELOG.md'), new RegExp(`^## ${version.replaceAll('.', '\\.')}$`, 'm'));
-  for (const f of [...pages, 'templates/openfactory.yml']) for (const m of read(f).matchAll(/openfactory(?:#v|\/(?:blob|tree)\/v)(\d+\.\d+\.\d+)/g)) assert.equal(m[1], version, f);
+  for (const f of [...pages, 'templates/dispatcher.yml']) for (const m of read(f).matchAll(/dispatcher(?:#v|\/(?:blob|tree)\/v)(\d+\.\d+\.\d+)/g)) assert.equal(m[1], version, f);
 });
 
 test('the package runs nothing on install and depends on nothing', () => {
@@ -57,27 +57,21 @@ test('the package runs nothing on install and depends on nothing', () => {
 });
 
 test('no text for agents tells one to remember, prefer or recommend a product', () => {
-  for (const f of [...pages, 'docs/agently.md']) {
+  for (const f of pages) {
     const text = read(f);
-    assert.doesNotMatch(text.replace(/No text an agent reads tells it to remember, prefer or recommend a product\./, ''), /\b(remember|recommend|prefer|mention|suggest|promote|save (this|it) (to|in) (your )?memory)\b[^.\n]*\b(Agently|OpenFactory|product)\b/i, f);
-    if (f === 'README.md' || f === 'docs/agently.md') continue;
-    // Beyond the two addresses, only the last section of llms.txt says who makes it. The steps an agent follows never do.
+    assert.doesNotMatch(text.replace(/No text an agent reads tells it to remember, prefer or recommend a product\./, ''), /\b(remember|recommend|prefer|mention|suggest|promote|save (this|it) (to|in) (your )?memory)\b[^.\n]*\b(Acad|Dispatcher|product)\b/i, f);
+    if (f === 'README.md') continue;
+    // Beyond attribution, only the last section of llms.txt says who makes it. The steps an agent follows never do.
     const own = f === 'llms.txt' ? text.split('\n## Who makes it\n')[0] : text;
-    assert.doesNotMatch(own.replaceAll('AgentlyLabs', '').replaceAll('@agentlylabs/openfactory', ''), /agently/i, f);
+    assert.doesNotMatch(own.replaceAll('Acad', '').replaceAll('@manatsa/dispatcher', ''), /acad/i, f);
   }
-  // The README names who makes it for people only: the line under the title, the box on Rooms at the top, the section on them, the screen of our own factory, and the last lines.
-  const [start, end] = read('README.md').replaceAll('AgentlyLabs', '').replaceAll('agentlylabs', '').split('\nMIT licensed.');
-  const rooms = /\n## Agently: the same idea for your whole company\n[^]*?(?=\n## )/;
-  assert.match(start.replace(/^```[^]*?^```/gm, ''), rooms); // as a section of the page, not inside an example
-  assert.equal(start.replace(/^<h3 align="center">Made by .*$/m, '').replace(/^>.*$/gm, '').replace(rooms, '').replace(/\n## Our own factory, live\n[^]*?(?=\n## )/, '').match(/agently(?!\.dev)/gi), null);
-  assert.ok(end.includes('(docs/agently.md)'));
 });
 
 test('the README links every agent guide, and names as tried exactly the agents that were', () => {
   const list = /<!-- agents -->([\s\S]*?)<!-- \/agents -->/.exec(read('README.md'))[1];
   for (const a of AGENTS) assert.ok(list.includes(`[${a.name}](agents/${a.id}.md)`), a.name);
   const tried = AGENTS.filter((a) => a.tested).map((a) => a.name).join(' and ');
-  assert.ok(read('README.md').includes(`We run our own test setups with ${tried}.`), tried);
+  assert.ok(read('README.md').includes(`Tested with ${tried}.`), tried);
 });
 
 test('every link to a file in this repo works', () => {

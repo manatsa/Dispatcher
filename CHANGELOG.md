@@ -8,7 +8,7 @@
 - **A file name made to keep the audit busy no longer does.** One with a long run of `a_` in it could stop the audit for minutes.
 - **An account can be called `client-work` while another one is shown as `work`.** Only whose AI it is counts as the same name.
 - **The first agent always hears what was left to you.** It didn't when the first step names two roles and you sent the work on yourself.
-- **Without a version you get the newest release.** `npx github:AgentlyLabs/openfactory` reads `main`, which only holds released versions from now on. Changes land on `development` first, and [CONTRIBUTING.md](https://github.com/AgentlyLabs/openfactory/blob/main/CONTRIBUTING.md) says how yours goes in.
+- **Without a version you get the newest release.** `npx github:manatsa/Dispatcher` reads `main`, which only holds released versions from now on. Changes land on `development` first, and [CONTRIBUTING.md](https://github.com/manatsa/Dispatcher/blob/main/CONTRIBUTING.md) says how yours goes in.
 
 ## 1.22.0
 
@@ -37,11 +37,11 @@
 - **Everything behind `/`.** In a chat it now lists every command: another model or account, hand over, let it work by itself, stop, all steps, your usage, chats, accounts and factories.
   A few letters narrow the list.
 - **Exact models, for every agent.** The list now has versions, like claude-opus-5-6 and claude-opus-5-5, next to the names that always mean the newest. Claude Code, Codex, Grok, OpenCode and
-  Antigravity are asked themselves, so a new model is there without an update of OpenFactory. `/model opus 5.5` works as well.
+  Antigravity are asked themselves, so a new model is there without an update of Dispatcher. `/model opus 5.5` works as well.
 - **Answers are drawn as text.** Headings, bold words, lists, tables and code look like what they are. Nothing of an answer is cut off.
 - **What an agent did folds to one line**, like "4 steps". What failed is counted, and what still runs stays in sight. `/steps` opens it.
 - `shift tab` lets Claude Code work by itself, as in its own app. That was `ctrl b` before.
-- One very long line no longer slows the screen down. In Chinese or Japanese it could close OpenFactory.
+- One very long line no longer slows the screen down. In Chinese or Japanese it could close Dispatcher.
 
 ## 1.18.0
 
@@ -59,12 +59,12 @@
 - After a stop or an error the next message waits until all that answer had started is gone, 15 seconds at most. Then it goes out, and the chat says that something may still run.
 - A command or title of several lines no longer breaks a page.
 - Under Usage the menu says "counting …" until every account is in, instead of a small number that jumps.
-- **A shorter message to paste:** "Set up OpenFactory in this project", with the link. The longer one works as before.
+- **A shorter message to paste:** "Set up Dispatcher in this project", with the link. The longer one works as before.
 - **Backspace deletes again.** In 1.17.0 it typed a space, everywhere you write on the screen.
 
 ## 1.17.0
 
-- **New: start by saying what you want.** `openfactory` opens on a box. Write, press `Enter`, and one of your accounts does it in the folder you are in. The account and
+- **New: start by saying what you want.** `dispatcher` opens on a box. Write, press `Enter`, and one of your accounts does it in the folder you are in. The account and
   the model stand in the box and can be changed there. Your factories are one key away, under `f`.
 - **New: connect your AI.** The first start shows which agents are here and signed in. `Enter` signs in one that is not, or says how to install it. With everything
   signed in, one `Enter` leads to the box. You find the page later through `ctrl k`.
@@ -77,27 +77,27 @@
 - Accounts appear at once with the numbers they gave last, and say how old those are. Agents that are not installed are listed with how to get them.
 - After a sign-in the screen says whether it worked, and what to press when it did not.
 - Leaving with words you have not sent asks once, in the bottom line. `/new` keeps what you had begun to write on the first page. A text of any length can be pasted.
-- One more account counts only once it is signed in, and its name is taken while you sign in. A sign-in you leave gives the name back. When OpenFactory is closed
+- One more account counts only once it is signed in, and its name is taken while you sign in. A sign-in you leave gives the name back. When Dispatcher is closed
   in between, the next start looks whether it worked. An account or a preset can't have the name of an agent, like `codex`.
 - What you stop no longer counts as failed.
 - Giving work names a reviewer only when it is settled. With several, one that nobody chose says "whoever is free when it starts".
 - `Esc` on the page of all factories now leads to the first page. `q` still leaves.
-- **New: a Usage page** (`s`, or `openfactory usage`). How much of every plan is used now and when it starts again, with what needs a look first. When a limit will be
+- **New: a Usage page** (`s`, or `dispatcher usage`). How much of every plan is used now and when it starts again, with what needs a look first. When a limit will be
   used up before that, an estimate says when. Below stand the tokens of 7 or 30 days, by account, model and project, and how the work of each account ended.
 - **New tokens and tokens from the cache stand apart.** Before, one number held both, and most of it was the cache.
-- `openfactory usage --days 30` shows a month. `--json` keeps its fields and adds the new ones.
+- `dispatcher usage --days 30` shows a month. `--json` keeps its fields and adds the new ones.
 - The first count after this update goes over the history again, now for 60 days. The page shows what it has so far while it runs.
-- The page of the setup report names who makes OpenFactory. The links to Agently in the README can be counted, and the download opens its page.
+- The page of the setup report names who makes Dispatcher. The links to Acad in the README can be counted, and the download opens its page.
 
 ## 1.16.0
 
-- **New: use your team in every project.** `openfactory save <name>` keeps the roles, workflows, extensions, departments and limits of a project, and
-  `openfactory setup --from <name>` starts another one with them. `--from ../other-project` takes them straight from a folder.
+- **New: use your team in every project.** `dispatcher save <name>` keeps the roles, workflows, extensions, departments and limits of a project, and
+  `dispatcher setup --from <name>` starts another one with them. `--from ../other-project` takes them straight from a folder.
 - **New: watch an agent work.** An open task shows what Claude Code or Codex reads, runs and changes, while it does it.
 - **New: talk to the agent of a task** (`t`, or `run --on <id> --say "..."`), once it has stopped. It goes on in its own session. A question gets an answer and
   moves nothing. A change goes on along the workflow, so it is reviewed again. Nothing can reach an agent while it works, and the screen says so.
 - **New: one page for your decision.** The way so far with who did each step, what happened, the files, and what the review said is open. `Enter` has your own agent
-  do the step, `b` sends the work back, `d` shows the change line by line. OpenFactory still never merges.
+  do the step, `b` sends the work back, `d` shows the change line by line. Dispatcher still never merges.
 - **New: choose which AI works for each role,** on the Setup page. It is suggested when you give work, and `run` uses it. `--with` and `--review-with` still win.
 - **`run` says who does each role before it starts,** and keeps that with the task. When you name nobody and have two accounts, another one reviews than the one that
   builds. Before, one account did both. An agent that is not signed in, or whose plan is nearly used up, is left out of that choice.
@@ -105,8 +105,8 @@
 
 ## 1.15.0
 
-- **New: the screen says when a newer version is out.** `u` installs it and opens the new one in its place. `openfactory update` does the same from the terminal.
-  It reads the public list of versions through `git` and `npm`, and says nothing about you. `OPENFACTORY_NO_UPDATE_CHECK=1` turns the look off.
+- **New: the screen says when a newer version is out.** `u` installs it and opens the new one in its place. `dispatcher update` does the same from the terminal.
+  It reads the public list of versions through `git` and `npm`, and says nothing about you. `DISPATCHER_NO_UPDATE_CHECK=1` turns the look off.
 
 ## 1.14.0
 
@@ -114,7 +114,7 @@
   project in a chat, right there.
 - **New: hand any open point to a chat** (`c` on an open line): a rule that doesn't hold, a number past its limit, a question for you. You see the words first.
 - **New: statistics for your accounts.** Tokens by day and by model, every account side by side, this week against the one before. On the accounts page, or as
-  `openfactory usage`. Claude Code's come from its own records on this computer, only the counts are taken. Codex says its own.
+  `dispatcher usage`. Claude Code's come from its own records on this computer, only the counts are taken. Codex says its own.
 - **Codex says its limits live now**, every five minutes, also before its first piece of work. That uses nothing of your plan.
 - **New: `ctrl k` finds everything** by a few letters: chats, factories, tasks, accounts, and what waits for you.
 - **New: allow what an agent asks for, in the chat.** When Claude Code wants to run something it may not, the chat shows exactly what. `y` allows that and nothing
@@ -139,7 +139,7 @@
 - **New: the whole way runs inside the screen.** Set up a factory, give work (`n`), follow each step, answer questions, send work on or back, stop it. Tasks are
   read every two seconds, and go on when the screen is closed. [Which keys](docs/good-to-know.md#everything-from-one-screen)
 - **New: your accounts in one place** (`c`), as many as you like of each kind. For Claude Code and Codex: the plan, how much is left, when it starts again, and
-  which one does the work. It needs no factory: `openfactory accounts`. Grok Build and Gemini CLI sign in and chat, OpenCode chats. Each agent signs in by itself; no password or key is ever read.
+  which one does the work. It needs no factory: `dispatcher accounts`. Grok Build and Gemini CLI sign in and chat, OpenCode chats. Each agent signs in by itself; no password or key is ever read.
 - **New: open a chat** (`t`) with the account and the model you choose.
 - `setup --json` and `new --json` now set up, and say which files are new and how many rows hold. `--json` alone still only checks.
 - Codex is found inside the ChatGPT app for Mac too.
@@ -160,7 +160,7 @@
 
 ## 1.10.0
 
-- **New: `openfactory run "..." --workflow feature` follows a whole workflow,** with a fresh agent for each step, back to building when a review finds
+- **New: `dispatcher run "..." --workflow feature` follows a whole workflow,** with a fresh agent for each step, back to building when a review finds
   something, until a person is needed. It never merges or goes live by itself. [How](docs/run.md#follow-a-whole-workflow)
 - **A new software factory knows what it builds on, and starts with numbers.** Pages for the check, for where it runs and for the design rules, used
   by the workflows. Two first limits are counted from Git, with no job to write. [How](docs/good-to-know.md#watch-your-own-numbers)
@@ -168,7 +168,7 @@
   now, and change something large in waves. A feature that takes days has rules of its own: a real try on the first day, one owner, no early dates.
 - **New: work that isn't in Git counts too.** A team keeps a list of what it finished, and `pace` and the screen read it.
   [How](docs/good-to-know.md#count-work-that-isnt-in-git)
-- `openfactory add seo` puts an SEO department next to your team: four roles, two workflows, and a standard of its own. New, and not yet
+- `dispatcher add seo` puts an SEO department next to your team: four roles, two workflows, and a standard of its own. New, and not yet
   tried on real pages.
 - **New: extensions.** A page in `factory/extensions/` for each service, rule or check your work builds on, with the names of the secrets it needs
   and whether a person decides first. Roles say what they reach, steps say what they use, and the check holds them to it, whatever the work is.
@@ -184,15 +184,15 @@
   worktree. Running ones come first, the others stand under "Not running now". Press `x` twice to hide one.
 - **New: a number can say it rests on too few cases,** with `"enough": false`. It is shown, and never counts as fine.
 - **New: goals for big pieces of work.** A file in the folder you name as `goals` keeps what is live today, every real try, every change to the plan, every hold and
-  every date. `openfactory goals` and the screen say what is off: a day without a real try, a hold past its end, a date given too early.
+  every date. `dispatcher goals` and the screen say what is off: a day without a real try, a hold past its end, a date given too early.
 - The claim is the open standard for AI factories. The software factory is the first one.
 
 ## 1.9.0
 
-- **New: a screen for all your factories.** `openfactory` in a terminal opens it: what shipped, how fast, who is at work and what waits for you, with
+- **New: a screen for all your factories.** `dispatcher` in a terminal opens it: what shipped, how fast, who is at work and what waits for you, with
   the reasons when a factory needs a look. Enter adds the project you are in. An agent, which has no terminal, still gets the check.
 - **New: `pace`** says what landed, how long it took and how much was repair, 7 days against the 7 before. From Git alone.
-- To see what works in one project from a terminal, name the folder: `openfactory .`
+- To see what works in one project from a terminal, name the folder: `dispatcher .`
 
 ## 1.8.0
 
@@ -205,7 +205,7 @@
 
 ## 1.7.0
 
-- **New: rules of your own.** Under `expects` in `.openfactory.json`, a team adds what it expects on top of the standard. Each becomes a row of
+- **New: rules of your own.** Under `expects` in `.dispatcher.json`, a team adds what it expects on top of the standard. Each becomes a row of
   the check, marked as the team's own. [How](STANDARD.md#expecting-more-than-the-standard).
 - **A factory is now a configuration.** The roles, the workflows and the nine rows for software live in
   [`factories/software/`](factories/software/factory.json) instead of in the code. A setup makes the same files as before.
@@ -233,8 +233,8 @@
 
 ## 1.3.0
 
-- **New: `openfactory watch`** compares your own numbers with your own limits, such as how long a check may take. Your job writes the numbers
-  to a file, the limits stand in `.openfactory.json`, and it exits 1 when one needs a look. A number nobody measured, or an old one, never
+- **New: `dispatcher watch`** compares your own numbers with your own limits, such as how long a check may take. Your job writes the numbers
+  to a file, the limits stand in `.dispatcher.json`, and it exits 1 when one needs a look. A number nobody measured, or an old one, never
   counts as fine. It runs nothing and sends nothing. [How to use it](docs/good-to-know.md#watch-your-own-numbers).
 
 ## 1.2.3
@@ -260,7 +260,7 @@
 
 ## 1.1.1
 
-- Every command runs straight from this repository: `npx github:AgentlyLabs/openfactory`. It needs Git and Node, and no npm package.
+- Every command runs straight from this repository: `npx github:manatsa/Dispatcher`. It needs Git and Node, and no npm package.
 
 ## 1.1.0
 
@@ -269,7 +269,7 @@
   that leads asks then. Add "show me the plan first" to see it before anything is written.
 - **A command for what you need:** `new`, `setup` and `fix` hand the work to your agent. The plain audit and `check` stay as they were.
 - **`report`** shows the score, what to do next and the work from your Git history, in the terminal or as one page (`--html`).
-- A new description of what OpenFactory is for, and new pictures.
+- A new description of what Dispatcher is for, and new pictures.
 - The repo says [where it is going](ROADMAP.md), [how the standard changes](MAINTAINING.md) and how to [report a security problem](SECURITY.md).
 - The repo has a [specification](SPEC.md), schemas, an example for each row and the measurements on their own page.
 

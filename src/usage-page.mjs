@@ -127,7 +127,7 @@ function ownRecords(state, width) {
   const top = mostUsed(own, from);
   const went = howItWent(own, from);
   const who = (g) => accounts.find((a) => a.name === g.account) ?? { name: g.account, agent: g.agent };
-  if (!went.length) return beside(width, { title: 'Your chats and tasks', lines: (w) => whole(`Nothing was done through OpenFactory in the last ${days} days. Then this shows what each chat and task used, and how often each account and model got to its end.`, w).map(dim) });
+  if (!went.length) return beside(width, { title: 'Your chats and tasks', lines: (w) => whole(`Nothing was done through Dispatcher in the last ${days} days. Then this shows what each chat and task used, and how often each account and model got to its end.`, w).map(dim) });
   return [...(top.length ? beside(width, { title: 'Chats and tasks that used most', lines: (w) => [over(w), ...top.map((x) => line(`${dim(pad(x.kind, 5))}${cut(x.title, Math.max(14, Math.min(40, w - NUMBERS - 8)))}`, [x.fresh, x.again], top[0].fresh, w, brandOf('claude-code'), Math.max(20, Math.min(47, w - NUMBERS - 1))))] }) : []),
     ...beside(width, { title: 'How it ended, by account and model', lines: (w) => [...went.map((g) => ends(`${nameOf(who(g), 18)}  ${dim(cut(`${g.model ?? 'model not said'}, ${g.kind === 'chat' ? 'chats' : 'tasks'}`, Math.max(10, w - 50)))}`,
       g.enough ? `${bold(`${g.well} of ${g.cases}`)} ended well${g.typical === null ? '' : dim(`, ${took(g.typical)} each`)}` : dim(`${g.cases} so far, too few to say`), w)), '',
@@ -145,7 +145,7 @@ function covers(accounts, width) {
     'All of it stays on this computer. Nothing is sent, and tokens are not turned into money, because a plan is not billed by them.'].flatMap((l) => whole(l, w).map((t, i) => (i ? `  ${dim(t)}` : dim(t)))) });
 }
 
-/** The whole page. `days` is 7 or 30, and `own` what OpenFactory's own records say. */
+/** The whole page. `days` is 7 or 30, and `own` what Dispatcher's own records say. */
 export function usagePage({ accounts = [], own = [], days = 7, now = Date.now(), grow = 1, low = false }, width) {
   const state = { accounts, own, days, now, grow, low };
   const two = [parts(accounts, width, state, 'folders', 'By project', 'no folder said'), parts(accounts, width, state, 'models', 'By model', 'model not said')].filter(Boolean);

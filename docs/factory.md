@@ -5,7 +5,7 @@ agent. The default is a lead, a builder and a reviewer. **All of it is yours to 
 
 ```text
 factory/
-  factory.json      "openfactory": 1, the name, and a model for every role if you want one
+  factory.json      "dispatcher": 1, the name, and a model for every role if you want one
   roles/            one page for each role
   workflows/        one page for each kind of work
   extensions/       one page for each service, rule or check they build on, if you have any
@@ -18,11 +18,11 @@ A project that has a folder called `factory` for something else gets `.factory/`
 Tell your agent what you want, like *"Add a security reviewer. It reads every change to payments, after the first reviewer."* It then:
 
 1. changes a page, or adds one,
-2. runs `openfactory setup`, which adds the files a new role needs in an agent that has role files, like `.claude/agents/` in Claude Code.
+2. runs `dispatcher setup`, which adds the files a new role needs in an agent that has role files, like `.claude/agents/` in Claude Code.
    It changes no file that is there,
-3. runs `openfactory`, which says where the pages contradict each other or the agent's own files, and repairs that.
+3. runs `dispatcher`, which says where the pages contradict each other or the agent's own files, and repairs that.
 
-`"openfactory": 1` in `factory.json` is what tells this folder from any other called `factory`: without it, nothing here is read.
+`"dispatcher": 1` in `factory.json` is what tells this folder from any other called `factory`: without it, nothing here is read.
 
 Whoever wants no reviewer can take it out. Nothing stops that, and the row `second-review` then says that nobody else reads the changes, unless
 an agent reviews them in CI.
@@ -133,12 +133,12 @@ Save as a draft first. Look at the draft on a phone before you publish it.
 | `secrets` | The **names** of the secrets it needs, in capitals with `_` between the words, like `SITE_TOKEN`. Never a value: that stays where you keep your secrets, and one found here fails the check |
 | `asks` | `yes` when a person decides before it is used. Every step that uses it then needs an `Asks` line, unless only a person does that step |
 
-OpenFactory connects to nothing and reads no secret. The page tells people and agents what there is, and the check holds the roles and
+Dispatcher connects to nothing and reads no secret. The page tells people and agents what there is, and the check holds the roles and
 workflows to it.
 
 ## A standard of its own
 
-Without more, a factory is held to the [nine rows](../STANDARD.md) of OpenFactory, which look at a project that ships code. A team that makes
+Without more, a factory is held to the [nine rows](../STANDARD.md) of Dispatcher, which look at a project that ships code. A team that makes
 something else brings its own in `factory.json`:
 
 ```text
@@ -156,23 +156,23 @@ something else brings its own in `factory.json`:
   holds the words in `says`. Without one, a person [answers it](../STANDARD.md).
 - `instructions` always stays: that row is where a broken setup shows.
 
-Two things keep a short list honest. Every report says how many rows of ours are left out, and `openfactory` names them. And what is broken
+Two things keep a short list honest. Every report says how many rows of ours are left out, and `dispatcher` names them. And what is broken
 is still found and still fails, under `instructions`: a key in a file, an open door in the settings, a file nothing can read.
 
 ## The same team in every project
 
 ```bash
-openfactory save ours           # in the project that has the team
-openfactory setup --from ours   # in any other one
+dispatcher save ours           # in the project that has the team
+dispatcher setup --from ours   # in any other one
 ```
 
-`save` keeps the roles, workflows, extensions and departments, and from `.openfactory.json` the limits you watch and what you expect, in `~/.openfactory/teams/`.
+`save` keeps the roles, workflows, extensions and departments, and from `.dispatcher.json` the limits you watch and what you expect, in `~/.dispatcher/teams/`.
 It names the files next to them that stay behind, like a script. The commands and the answers of the project
-stay behind, because the next one has its own. `openfactory save` alone lists your teams, and saving under the same name again renews it for the next project:
+stay behind, because the next one has its own. `dispatcher save` alone lists your teams, and saving under the same name again renews it for the next project:
 those that started with it keep what they have. A project that has a `factory/` already is left alone, and one
-with an `.openfactory.json` of its own keeps that file.
+with an `.dispatcher.json` of its own keeps that file.
 
-To share a team, share its project: `openfactory setup --from ../their-project` takes it straight from the folder. Files with a key in them are refused.
+To share a team, share its project: `dispatcher setup --from ../their-project` takes it straight from the folder. Files with a key in them are refused.
 
 ## Departments
 
@@ -187,14 +187,14 @@ factory/
       factory.json  roles/  workflows/  extensions/
 ```
 
-`openfactory add seo` puts a first version of that one in place: a lead, a researcher, a writer and an editor, two workflows, and what they
+`dispatcher add seo` puts a first version of that one in place: a lead, a researcher, a writer and an editor, two workflows, and what they
 build on. It is new and has not run on real pages yet, so read it as a start. It adds files and changes none.
 
 - A department can use the extensions of the main factory, like a brand voice, and has more of its own, under other names. What the main
   factory asks a person first, a department asks too.
 - Every role needs a name nobody else has, like `seo-writer`: an agent knows a role by its name alone.
-- Its answers and expectations go into a `.openfactory.json` in its own folder.
-- `openfactory` shows each department with its own rows, and `check` passes when all of them do. What is broken in the project as a
+- Its answers and expectations go into a `.dispatcher.json` in its own folder.
+- `dispatcher` shows each department with its own rows, and `check` passes when all of them do. What is broken in the project as a
   whole, like a key in a file, is said once, by the main factory. What is broken in a department's own pages always fails there.
 
 ## What the check finds
@@ -208,5 +208,5 @@ build on. It is new and has not run on real pages yet, so read it as a start. It
 | A role with no file in an agent that could have one | worth a look |
 
 It reads the pages. It can't see whether an agent followed them: that takes the project's own check, the review and
-[your own numbers](good-to-know.md#watch-your-own-numbers). [`openfactory run`](run.md#follow-a-whole-workflow) takes a
+[your own numbers](good-to-know.md#watch-your-own-numbers). [`dispatcher run`](run.md#follow-a-whole-workflow) takes a
 task along a workflow, until a person is needed.

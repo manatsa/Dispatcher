@@ -1,9 +1,9 @@
 {
-  "name": "openfactory",
+  "name": "dispatcher",
   "version": "1.23.0",
   "description": "Set up a project so any coding agent can find work in it, build it, check it and ship it.",
-  "author": { "name": "Agently", "url": "https://agently.dev" },
-  "repository": "https://github.com/AgentlyLabs/openfactory",
+  "author": { "name": "Acad", "url": "https://acad.co.zw" },
+  "repository": "https://github.com/manatsa/Dispatcher",
   "license": "MIT",
   "keywords": ["setup", "audit", "agents-md", "standard"]
 }

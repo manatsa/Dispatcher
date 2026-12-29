@@ -1,5 +1,5 @@
 // Says when a newer version is out, and installs it when the person asks. Only the screen and `update` look, through git and npm, which read the
-// public list of versions and say nothing about the person or their projects. OPENFACTORY_NO_UPDATE_CHECK=1 turns the look off.
+// public list of versions and say nothing about the person or their projects. DISPATCHER_NO_UPDATE_CHECK=1 turns the look off.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,8 +8,8 @@ import { ask, cleanEnv, endAll } from './factories.mjs';
 import { program, within } from './read.mjs';
 import { own } from './run.mjs';
 
-const NAME = '@agentlylabs/openfactory';
-const REPO = 'AgentlyLabs/openfactory';
+const NAME = '@manatsa/dispatcher';
+const REPO = 'manatsa/Dispatcher';
 const parts = (v) => /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})$/.exec(String(v))?.slice(1).map(Number);
 export const newer = (a, b) => { const [x, y] = [parts(a), parts(b)]; if (!x || !y) return false; const i = x.findIndex((n, j) => n !== y[j]); return i >= 0 && x[i] > y[i]; };
 const newest = (all) => all.filter(parts).reduce((a, b) => (!a || newer(b, a) ? b : a), null);
@@ -28,7 +28,7 @@ export async function latest({ ms = 8000, tell = say } = {}) {
   const version = newest([here, there].filter(Boolean));
   return version && { version, from: version === there ? `${NAME}@${version}` : `github:${REPO}#v${version}` };
 }
-export const mayLook = (env = process.env) => !env.OPENFACTORY_NO_UPDATE_CHECK && !env.CI;
+export const mayLook = (env = process.env) => !env.DISPATCHER_NO_UPDATE_CHECK && !env.CI;
 
 /** How this copy came here: a clone of the repo, a run through npx, or an installed command. */
 export const kindOf = (root) => (/[\\/]_npx[\\/]/.test(root) ? 'npx' : /[\\/]node_modules[\\/]/.test(root) ? 'installed' : 'clone');

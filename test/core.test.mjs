@@ -12,7 +12,7 @@ import { finds } from '../src/find.mjs';
 import { isNew, own } from '../src/run.mjs';
 import { dropPreset, goesOn, greets, keepPreset, presetFor, presets, set, settings, startsWith, withPresets } from '../src/who.mjs';
 
-const home = () => { process.env.OPENFACTORY_HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'of-core-'))); return process.env.OPENFACTORY_HOME; };
+const home = () => { process.env.DISPATCHER_HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'of-core-'))); return process.env.DISPATCHER_HOME; };
 const type = (s, ...keys) => keys.reduce((x, k) => edit(x, k.length === 1 ? k : '', k), s);
 
 test('text is edited the same way everywhere, one whole sign at a time', () => {
@@ -89,7 +89,7 @@ test('the first start is known by its own mark, and a home from before it is nev
   const top = home();
   fs.rmSync(top, { recursive: true });
   assert.equal(isNew(), true);
-  own('counts'); // `openfactory usage` came first
+  own('counts'); // `dispatcher usage` came first
   assert.deepEqual([greets(), greets({ view: 'usage' }), greets({ dirs: ['.'] })], [true, false, false]);
   set('met', true);
   assert.deepEqual([isNew(), greets()], [true, false]);

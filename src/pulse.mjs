@@ -53,6 +53,6 @@ export function firstToTell(dir, name) { try { if (!fs.existsSync(dir)) return f
 /** What makes a terminal call the person: its bell, and its own notification where it is known to have one. A name can bring no code along. */
 export function callOf(words, env) {
   const said = seen(clean(words)).slice(0, 160);
-  const own = env.TMUX || env.STY || env.TERM === 'dumb' ? '' : env.TERM_PROGRAM === 'iTerm.app' ? `\x1b]9;OpenFactory: ${said}\x07` : ['ghostty', 'WezTerm'].includes(env.TERM_PROGRAM) || env.KITTY_WINDOW_ID ? `\x1b]777;notify;OpenFactory;${said}\x07` : '';
+  const own = env.TMUX || env.STY || env.TERM === 'dumb' ? '' : env.TERM_PROGRAM === 'iTerm.app' ? `\x1b]9;Dispatcher: ${said}\x07` : ['ghostty', 'WezTerm'].includes(env.TERM_PROGRAM) || env.KITTY_WINDOW_ID ? `\x1b]777;notify;Dispatcher;${said}\x07` : '';
   return `\x07${own}`;
 }

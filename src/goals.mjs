@@ -1,4 +1,4 @@
-// Big pieces of work, each a file in the folder that "goals" in .openfactory.json names: what is live today, every real try, every
+// Big pieces of work, each a file in the folder that "goals" in .dispatcher.json names: what is live today, every real try, every
 // change to the agreed plan, every hold and every date given. This says what is off by itself, so nobody has to remember to look.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +6,7 @@ import { git, place, readInside } from './read.mjs';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const SETTINGS = '.openfactory.json';
+const SETTINGS = '.dispatcher.json';
 const BRANCH = /^[A-Za-z0-9][\w./-]*$/;
 const FOLDER = /^(?!.*\.\.)[\w-][\w./-]*$/;
 const text = (v) => typeof v === 'string' && v.trim() !== '';

@@ -103,7 +103,7 @@ export function settingLines({ set = {}, presets = [], accounts = [] }) {
     line('folder', 'Outside a project they work in', set.folder ? short(set.folder) : 'the folder you are in, after a second Enter', 'In a project they always work there', form('folder')),
     line('opening', 'The opening', set.opening === false ? 'off' : 'on', 'The few seconds with the name', { act: { toggle: 'opening' } }),
     line('update', 'Look for a new version', set.update === false ? 'off' : 'on', 'Once at the start. Nothing about you is sent', { act: { toggle: 'update' } }),
-    line('quiet', 'An agent counts as quiet after', ((m) => (m ? `${m} minutes without a sign` : 'never'))(chosenOf(set, 'quiet')), 'It is only said. OpenFactory stops nobody by itself', { act: { turn: 'quiet' } }),
+    line('quiet', 'An agent counts as quiet after', ((m) => (m ? `${m} minutes without a sign` : 'never'))(chosenOf(set, 'quiet')), 'It is only said. Dispatcher stops nobody by itself', { act: { turn: 'quiet' } }),
     line('nudge', 'This terminal calls you', { off: 'never', needs: 'when an agent needs you or goes quiet', all: 'then, and when one has finished' }[chosenOf(set, 'nudge')], 'With its bell, and a notification where the terminal has them. Not for what is on the screen', { act: { turn: 'nudge' } }),
     ...presets.map((p) => { const a = accounts.find((x) => x.name === p.account); return line(`preset ${p.name}`, p.name, a ? `${full(a)}${p.model ? ` · ${p.model}` : ''}` : `${p.account} is not here any more`, '', { preset: p.name, lost: !a, act: { form: { kind: 'preset', preset: p.name } } }); }),
     line('new', 'A new preset', '', 'An account and a model by one name, like plan or quick', { fresh: true, act: { form: { kind: 'preset' } } })];

@@ -9,7 +9,7 @@ import { testLineIn } from './ci.mjs';
 import { clean, keyIn, tomlTables } from './keys.mjs';
 import { codeIn, flatInside, frontmatter, git, listFiles, NEGATED, PATHLIKE, place, readInside, scriptOf, sections, SKIP_DIRS, TEST_FILE } from './read.mjs';
 
-export const ANSWERS_FILE = '.openfactory.json';
+export const ANSWERS_FILE = '.dispatcher.json';
 export const ANSWER_DAYS = 180;
 const PMS = ['npm', 'pnpm', 'yarn', 'bun'];
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -96,7 +96,7 @@ export function audit(dir, { agents: agentsKnown = AGENTS, today = new Date(), d
   facts.packageManager = managers.length === 1 ? managers[0] : null;
 
   // --- The agents the project uses, and what it tells them ---------------------------------------------------------------
-  const ownSkill = /(^|\/)skills\/(openfactory|boris-setup)\//; // a setup tool's own files are no evidence of a setup
+  const ownSkill = /(^|\/)skills\/(dispatcher|boris-setup)\//; // a setup tool's own files are no evidence of a setup
   const using = agentsKnown.filter((a) => files.some((f) => !ownSkill.test(f) && a.uses.some((u) => u.test(f))));
   facts.agents = using.map((a) => a.id);
   const byKind = (kind) => uniq(agentsKnown.flatMap((a) => (a[kind] ? find(a[kind]) : []))).filter((f) => !ownSkill.test(f));
@@ -118,7 +118,7 @@ export function audit(dir, { agents: agentsKnown = AGENTS, today = new Date(), d
   const told = [...guides, ...rules, ...skills, ...commands, ...subagents, ...(team ?? [])].filter((f) => !real.has(realOf(f)) && real.add(realOf(f)));
   const topGuides = uniq(['AGENTS.md', ...agentsKnown.flatMap((a) => a.instructions)]).filter(inside);
   facts.instructions = { files: guides, rules: rules.length, skills: skills.map((f) => f.split('/').at(-2)), commands: commands.length, subagents: subagents.map((f) => path.basename(f, '.md')) };
-  const other = files.filter((f) => !/^(README|LICEN[CS]E|\.git|\.openfactory|\.DS_Store|\.editorconfig)/i.test(f));
+  const other = files.filter((f) => !/^(README|LICEN[CS]E|\.git|\.dispatcher|\.DS_Store|\.editorconfig)/i.test(f));
   facts.start = topGuides.length || using.length ? 'setup' : other.length ? 'code' : 'empty';
 
   let factory;
@@ -140,8 +140,8 @@ export function audit(dir, { agents: agentsKnown = AGENTS, today = new Date(), d
       for (const r of factory.roles.values()) {
         const file = heldIn(a, r, subagents, inside, read);
         const differs = file && roleDiffers(a, r, read(file));
-        if (!file) add('instructions', 'warn', 'no-role-file', `${a.name} has no file for the role "${r.id}", so it can't start it by name. "openfactory setup" adds it.`, { file: `${home}/${r.file}` });
-        else if (differs) add('instructions', 'problem', 'role-differs', `Not what the factory says about "${r.id}": ${differs}. Make this file and ${home}/${r.file} agree, or delete this one and run "openfactory setup", which writes it anew.`, { file });
+        if (!file) add('instructions', 'warn', 'no-role-file', `${a.name} has no file for the role "${r.id}", so it can't start it by name. "dispatcher setup" adds it.`, { file: `${home}/${r.file}` });
+        else if (differs) add('instructions', 'problem', 'role-differs', `Not what the factory says about "${r.id}": ${differs}. Make this file and ${home}/${r.file} agree, or delete this one and run "dispatcher setup", which writes it anew.`, { file });
       }
     }
   }
@@ -528,14 +528,14 @@ export function audit(dir, { agents: agentsKnown = AGENTS, today = new Date(), d
   let standard = ROWS;
   if (factory?.standard !== undefined) {
     const badly = (message) => add('instructions', 'problem', 'bad-standard', message, { file: `${home}/factory.json` });
-    if (!Array.isArray(factory.standard) || !factory.standard.length || factory.standard.length > EXPECTS) badly(`"standard" has to be a list of 1 to ${EXPECTS} rows, so the nine rows of OpenFactory are used.`);
+    if (!Array.isArray(factory.standard) || !factory.standard.length || factory.standard.length > EXPECTS) badly(`"standard" has to be a list of 1 to ${EXPECTS} rows, so the nine rows of Dispatcher are used.`);
     else {
       const taken = new Map();
       for (const entry of factory.standard) {
         const { id, ...e } = object(entry) ? entry : { id: entry };
         const named = typeof id === 'string' ? id : '';
         const ours = ROWS.find((r) => r.id === named);
-        const problem = taken.has(named) ? 'is there twice' : ours ? (Object.keys(e).some((k) => !['station', 'title'].includes(k)) ? 'is a row of OpenFactory, so it can only have a "title" of its own' : e.station !== undefined && e.station !== ours.station ? `stands under "${ours.station}"` : e.title !== undefined && !text(e.title, 300) ? 'needs a "title" of 300 characters at most' : null) : expectProblem(named, e, ['title', 'why']);
+        const problem = taken.has(named) ? 'is there twice' : ours ? (Object.keys(e).some((k) => !['station', 'title'].includes(k)) ? 'is a row of Dispatcher, so it can only have a "title" of its own' : e.station !== undefined && e.station !== ours.station ? `stands under "${ours.station}"` : e.title !== undefined && !text(e.title, 300) ? 'needs a "title" of 300 characters at most' : null) : expectProblem(named, e, ['title', 'why']);
         if (problem) { badly(`The row "${clean(named).slice(0, 60)}" ${problem}.`); continue; }
         taken.set(named, ours ? { ...ours, title: e.title ?? ours.title } : { station: e.station, id: named, title: e.title, own: true });
         if (!ours) hold(named, e);
@@ -546,7 +546,7 @@ export function audit(dir, { agents: agentsKnown = AGENTS, today = new Date(), d
     }
   }
   if (has(notes)) {
-    const file = parse(notes, 'instructions', 'OpenFactory');
+    const file = parse(notes, 'instructions', 'Dispatcher');
     answers = object(file?.answers) ? file.answers : {};
     if (file?.answers !== undefined && !object(file.answers)) add('instructions', 'problem', 'bad-answer', '"answers" is no list of answers by row.', { file: notes });
     const wanted = file?.expects ?? {};
@@ -584,7 +584,7 @@ export function audit(dir, { agents: agentsKnown = AGENTS, today = new Date(), d
     for (const id of names.slice(0, DEPARTMENTS)) {
       if (!/^[a-z0-9][a-z0-9-]{0,59}$/.test(id)) { badly(id, 'Needs a folder name of small letters, numbers and dashes.'); continue; }
       const file = `${main}/departments/${id}/factory.json`;
-      if (!inside(file) || !isFactory(read(file))) { badly(id, 'Has no factory.json with "openfactory": 1, so nothing here is read.'); continue; }
+      if (!inside(file) || !isFactory(read(file))) { badly(id, 'Has no factory.json with "dispatcher": 1, so nothing here is read.'); continue; }
       const { facts: of, rows, findings: its, met, onWord, meets } = audit(root, { agents: agentsKnown, today, department: id });
       for (const r of of.factory.roles) { if (taken.has(r.id)) badly(id, `Has a role called "${r.id}", and so has ${taken.get(r.id)}. An agent knows a role by its name alone, so give one of them another.`); else taken.set(r.id, `${main}/departments/${id}`); }
       departments.push({ id, title: of.factory.title, facts: { factory: of.factory, ...(of.standard ? { standard: of.standard } : {}) }, rows, findings: its, met, onWord, meets });

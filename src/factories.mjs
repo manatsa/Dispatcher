@@ -137,7 +137,7 @@ export const ask = (command, args, cwd, { ms = 60_000, says = (l) => l.at(-1), r
 
 const items = (v) => (Array.isArray(v) ? v : []).filter((x) => text(x?.what)).map((x) => ({ who: text(x.who) ? x.who : '', what: x.what, since: Number.isFinite(Date.parse(x.since)) ? x.since : null, ...(text(x.why) ? { why: x.why } : {}), ...(/^https:\/\/\S+$/.test(x.link ?? '') ? { link: x.link } : {}), ...(x.closed === true ? { closed: true } : {}) }));
 
-/** What the tasks of `openfactory run` say about one folder: who is at work, what waits for a person, and what is through. */
+/** What the tasks of `dispatcher run` say about one folder: who is at work, what waits for a person, and what is through. */
 export function fromTasks(tasks, folder) {
   const mine = tasks.filter((t) => isIn(t, folder)).map((t) => ({ ...taskOf(t), ...pulseOf(t) }));
   return clean({
@@ -168,7 +168,7 @@ export async function statusOf(factory, cli, now = () => Date.now()) {
   let tasks = [];
   try { tasks = list(); } catch (e) { lost('tasks', `The tasks could not be read: ${e.message}`); }
   let limits = {};
-  try { limits = JSON.parse(readInside(factory.folder, '.openfactory.json')).watch ?? {}; } catch { if (fs.existsSync(path.join(factory.folder, '.openfactory.json'))) lost('limits', "Its .openfactory.json can't be read, so nobody knows its limits"); }
+  try { limits = JSON.parse(readInside(factory.folder, '.dispatcher.json')).watch ?? {}; } catch { if (fs.existsSync(path.join(factory.folder, '.dispatcher.json'))) lost('limits', "Its .dispatcher.json can't be read, so nobody knows its limits"); }
   const wrong = Object.entries(limits).filter(([, l]) => limitProblem(l));
   for (const [id, l] of wrong) lost('limits', `The limit "${id}" ${limitProblem(l)}`);
   const big = goals(factory.folder, now());

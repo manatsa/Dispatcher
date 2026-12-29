@@ -43,7 +43,7 @@ export function projectOf(dir) {
   }
 }
 
-/** The open agents, each with its project. One that `openfactory run` started is left out, because its task says more. */
+/** The open agents, each with its project. One that `dispatcher run` started is left out, because its task says more. */
 export function agents(top = os.homedir(), now = Date.now()) {
   const ours = real(home());
   const files = sessionFiles(top);

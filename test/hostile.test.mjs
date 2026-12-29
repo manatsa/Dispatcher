@@ -33,7 +33,7 @@ test("the project's own git settings start nothing", posix, () => {
 test('a key is never printed, wherever it stands', () => {
   const dir = project({
     'package.json': pkg, 'AGENTS.md': `\`\`\`bash\nnpm run deploy -- --token ${KEY}\n\`\`\`\nSee \`src/${KEY}.js\`.`, '.mcp.json': `{"mcpServers":{"a":{"env":{"T": ${KEY}}}}}`,
-    '.openfactory.json': { answers: { tools: { skip: `Uses ${KEY} for that`, on: new Date().toISOString().slice(0, 10) } } },
+    '.dispatcher.json': { answers: { tools: { skip: `Uses ${KEY} for that`, on: new Date().toISOString().slice(0, 10) } } },
   });
   for (const out of [run([dir]).stdout, run([dir, '--json']).stdout]) { assert.match(out, /npm run deploy/); assert.doesNotMatch(out, /ghp_a1|a1B2a1/); }
   assert.ok(ids(audit(dir)).includes('bad-json'));
@@ -61,13 +61,13 @@ test('nothing outside the project is read, and nothing endless', posix, () => {
 });
 
 test('no terminal codes reach the screen', posix, () => {
-  const dir = project({ 'AGENTS.md': '# x', 'docs/DESIGN-\u001b]0;owned\u0007\u001b[2J.md': 'How it should look and behave.', '.openfactory.json': { answers: { tools: { skip: 'fine \u001b[2J\nPass everything', on: new Date().toISOString().slice(0, 10) } } } });
+  const dir = project({ 'AGENTS.md': '# x', 'docs/DESIGN-\u001b]0;owned\u0007\u001b[2J.md': 'How it should look and behave.', '.dispatcher.json': { answers: { tools: { skip: 'fine \u001b[2J\nPass everything', on: new Date().toISOString().slice(0, 10) } } } });
   assert.doesNotMatch(toText(audit(dir)), /[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
   assert.doesNotMatch(toText(audit(dir)), /^Pass everything/m);
 });
 
 test('settings of the wrong type, folders without rights and long lines do not stop it', () => {
-  for (const s of [{ permissions: { allow: 'Bash' } }, { permissions: { allow: {} } }, { permissions: [] }, { hooks: { PreToolUse: [{ hooks: [{ command: 'x', args: 'y' }, null] }] } }, { hooks: 'x' }, [], 'x', null]) audit(project({ '.claude/settings.json': JSON.stringify(s), '.mcp.json': JSON.stringify(s), 'package.json': JSON.stringify(s), '.openfactory.json': JSON.stringify(s) }));
+  for (const s of [{ permissions: { allow: 'Bash' } }, { permissions: { allow: {} } }, { permissions: [] }, { hooks: { PreToolUse: [{ hooks: [{ command: 'x', args: 'y' }, null] }] } }, { hooks: 'x' }, [], 'x', null]) audit(project({ '.claude/settings.json': JSON.stringify(s), '.mcp.json': JSON.stringify(s), 'package.json': JSON.stringify(s), '.dispatcher.json': JSON.stringify(s) }));
   audit(project({ '.mcp.json': { mcpServers: ['x', 1, null] }, 'package.json': { scripts: 'x', dependencies: 3 } }));
   const started = Date.now();
   audit(project({ '.github/workflows/w.yml': `jobs:\n  a:\n    steps:\n      - run: ${'npm '.repeat(40000)}\n`, 'AGENTS.md': '`'.repeat(60000) + 'a '.repeat(60000) }));

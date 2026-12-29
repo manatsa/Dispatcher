@@ -17,7 +17,7 @@ export const doerOf = (flow, id) => { const at = flow.steps.find((s) => s.id ===
 function committed(root) {
   const show = (f) => { const r = git(root, ['show', '--no-textconv', `HEAD:${f}`], { maxBuffer: 1 << 26 }); return r.status === 0 ? r.stdout : ''; };
   const home = HOMES.find((h) => isFactory(show(`${h}/factory.json`)));
-  if (!home) throw new Error(HOMES.some((h) => isFactory(readInside(root, `${h}/factory.json`))) ? 'The factory is not committed yet, and the agents work in a copy that holds only what is. Commit it first' : 'This project has no factory, so there is no workflow to follow. "openfactory setup" makes one');
+  if (!home) throw new Error(HOMES.some((h) => isFactory(readInside(root, `${h}/factory.json`))) ? 'The factory is not committed yet, and the agents work in a copy that holds only what is. Commit it first' : 'This project has no factory, so there is no workflow to follow. "dispatcher setup" makes one');
   const list = git(root, ['ls-tree', '-r', '-z', '--full-tree', 'HEAD', '--', `${home}/`]).stdout.split('\0').filter((l) => /^100/.test(l)).map((l) => l.slice(l.indexOf('\t') + home.length + 2)).filter((f) => /^(roles|workflows|extensions)\/[^/]+$/.test(f));
   return { home, factory: readFactory(list, (f) => show(`${home}/${f}`)) };
 }

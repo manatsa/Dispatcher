@@ -1,4 +1,4 @@
-// A task of `openfactory run`, as the screen shows it: where it stands, every step so far, and what the person can do next.
+// A task of `dispatcher run`, as the screen shows it: where it stands, every step so far, and what the person can do next.
 import { talkable, whereTo, isReview } from './flow.mjs';
 import { clean } from './keys.mjs';
 import { standing } from './run.mjs';
@@ -36,7 +36,7 @@ export function taskOf(t) {
 const WORDS = { new: 'Starting', running: 'At work', failed: 'Stopped', asks: 'Has a question for you', waits: 'Waits for you', paused: 'Paused between two steps', end: 'Done', done: 'Built, in its own branch' };
 const large = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
-/** The words the person's own agent gets for a step that is the lead's or the person's. OpenFactory never merges: this agent asks its person. */
+/** The words the person's own agent gets for a step that is the lead's or the person's. Dispatcher never merges: this agent asks its person. */
 function lead(t) {
   const review = t.steps.findLast((s) => s.role !== 'person' && s.ok && !s.only && s.said.length);
   const words = review ? review.said.join(' ').slice(0, 1500) : '';

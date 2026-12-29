@@ -27,7 +27,7 @@ const SECRET = /^(?=.*_|[A-Z]+$)[A-Z][A-Z0-9_]{0,79}$/;
 
 /** The factory's own file under `home`, parsed, or null when this folder is something else. */
 export function isFactory(text) {
-  try { return Object.hasOwn(Object(JSON.parse(text)), 'openfactory'); } catch { return /"openfactory"\s*:/.test(text); }
+  try { return Object.hasOwn(Object(JSON.parse(text)), 'dispatcher'); } catch { return /"dispatcher"\s*:/.test(text); }
 }
 
 // The lines a reader sees as text: what stands in a code block or a comment is empty here, so line numbers stay true.
@@ -94,7 +94,7 @@ export function readFactory(list, read, shared = new Map()) {
   let own = {};
   try { own = JSON.parse(read('factory.json')); } catch { bad('factory.json')('Isn\'t valid JSON, so nothing can read this factory.'); }
   if (own === null || typeof own !== 'object' || Array.isArray(own)) own = {};
-  else if (own.openfactory !== undefined && own.openfactory !== 1) bad('factory.json')('"openfactory" is the version of this form, and has to be 1.');
+  else if (own.dispatcher !== undefined && own.dispatcher !== 1) bad('factory.json')('"dispatcher" is the version of this form, and has to be 1.');
   const model = (file, v) => { if (v === undefined || v === '' || (typeof v === 'string' && MODEL.test(v) && clean(v) === v)) return v; bad(file)('"model" has to be the name of a model, on one line.'); return undefined; };
   own.model = model('factory.json', own.model);
   const pages = (kind) => {

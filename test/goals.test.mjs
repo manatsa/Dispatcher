@@ -93,7 +93,7 @@ function repo(run) {
   const save = (m, when) => { git('add', '.'); run1(when, 'commit', '-qm', m); };
   try {
     git('init', '-q', '-b', 'main');
-    put('.openfactory.json', { goals: 'goals' });
+    put('.dispatcher.json', { goals: 'goals' });
     run({ dir, git, put, save });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
@@ -117,7 +117,7 @@ test('the branch of a goal says how it stands, until this checkout holds it or t
 }));
 
 test('a project inside a larger repository reads its own goals', () => repo(({ dir, git, put, save }) => {
-  put('goals/voice.json', { ...good, title: 'Parent' }); put('pkg/goals/voice.json', good); put('pkg/.openfactory.json', { goals: 'goals' }); save('one');
+  put('goals/voice.json', { ...good, title: 'Parent' }); put('pkg/goals/voice.json', good); put('pkg/.dispatcher.json', { goals: 'goals' }); save('one');
   git('checkout', '-q', '-b', 'x'); put('pkg/goals/voice.json', { ...good, title: 'Newer' }); save('two', '2098-01-01T00:00:00Z');
   git('update-ref', 'refs/remotes/origin/feat/voice', 'HEAD'); git('checkout', '-q', 'main');
   assert.deepEqual(goals(path.join(dir, 'pkg'), now).map((g) => g.title), ['Newer']);
@@ -125,18 +125,18 @@ test('a project inside a larger repository reads its own goals', () => repo(({ d
 
 test('only a folder the project names is read, and one that cannot be read never counts as fine', () => repo(({ dir, put }) => {
   const say = () => goals(dir, now).flatMap((g) => g.look).join();
-  put('.openfactory.json', {}); put('goals/match.json', { home: 2, away: 1 });
+  put('.dispatcher.json', {}); put('goals/match.json', { home: 2, away: 1 });
   assert.deepEqual(goals(dir, now), [], 'the data of a football app');
-  put('.openfactory.json', '{');
+  put('.dispatcher.json', '{');
   assert.match(say(), /nobody knows whether there are goals/);
-  for (const bad of [7, '', '../x', '/etc']) { put('.openfactory.json', { goals: bad }); assert.match(say(), /needs "goals" as a folder/, String(bad)); }
-  put('.openfactory.json', { goals: 'gone' });
+  for (const bad of [7, '', '../x', '/etc']) { put('.dispatcher.json', { goals: bad }); assert.match(say(), /needs "goals" as a folder/, String(bad)); }
+  put('.dispatcher.json', { goals: 'gone' });
   assert.match(say(), /can't be read/);
   if (process.platform === 'win32') return;
   const away = fs.mkdtempSync(path.join(os.tmpdir(), 'goals-away-'));
   fs.writeFileSync(path.join(away, 'secret-client.json'), '{}');
   fs.symlinkSync(away, path.join(dir, 'linked'));
-  put('.openfactory.json', { goals: 'linked' });
+  put('.dispatcher.json', { goals: 'linked' });
   assert.match(say(), /no folder inside this project/);
   assert.doesNotMatch(say(), /secret-client/);
 }));
@@ -150,7 +150,7 @@ test('the command and the verdict say what is off', () => repo(({ dir, put }) =>
   assert.match(said.stdout, /for you: a change to the agreed plan needs your yes/);
   put('goals/voice.json', '{');
   assert.match(goals(dir, now)[0].look[0], /goals\/voice\.json is not an object/);
-  put('.openfactory.json', {});
+  put('.dispatcher.json', {});
   assert.equal(run().status, 0);
   assert.match(run().stdout, /No goals yet/);
 }));

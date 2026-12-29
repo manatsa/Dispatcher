@@ -8,7 +8,7 @@ import { place } from './read.mjs';
 import { home, keepNew } from './run.mjs';
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
-const FILE = /^(departments\/[\w-]+\/)?(factory\.json|(roles|workflows|extensions)\/[^./\\\x00-\x1f:*?"<>|][^/\\\x00-\x1f:*?"<>|]*\.md)$|^departments\/[\w-]+\/\.openfactory\.json$/;
+const FILE = /^(departments\/[\w-]+\/)?(factory\.json|(roles|workflows|extensions)\/[^./\\\x00-\x1f:*?"<>|][^/\\\x00-\x1f:*?"<>|]*\.md)$|^departments\/[\w-]+\/\.dispatcher\.json$/;
 const MOST = 2_000_000;
 const json = (text) => { try { return JSON.parse(text); } catch { return null; } };
 // A key, or a sign that steers a terminal, in a text that goes to other projects.
@@ -48,12 +48,12 @@ export function teamIn(dir, r) {
     const file = from.slice(main.home.length + 1);
     const part = /^departments\/[^/]+/.exec(file)?.[0];
     if (!FILE.test(file) || (part && !known.has(`${main.home}/${part}`))) { left.push(from); continue; }
-    if (file.endsWith('.openfactory.json')) { const own = settings(dir, from); if (own) files.push({ file, text: `${JSON.stringify(own, null, 2)}\n` }); continue; }
+    if (file.endsWith('.dispatcher.json')) { const own = settings(dir, from); if (own) files.push({ file, text: `${JSON.stringify(own, null, 2)}\n` }); continue; }
     const text = whole(dir, from);
     if (unfit(text)) throw new Error(`${from} holds what looks like a key, or a sign that can't be shown. Take it out first: a team goes to other projects`);
     files.push({ file, text });
   }
-  return { team: { version: 1, home: main.home, files, limits: settings(dir, '.openfactory.json') }, left };
+  return { team: { version: 1, home: main.home, files, limits: settings(dir, '.dispatcher.json') }, left };
 }
 
 /** Keeps a team under a name. An earlier one under it stays on the disk, and the newest counts. */
@@ -74,5 +74,5 @@ export function teamOf(name) {
   return t;
 }
 /** Its pages for another project: they name the folder the team stands in there, and this version of ours. */
-export const pagesFor = (team, to, run) => team.files.map((f) => ({ ...f, text: f.text.replace(/(?:@agentlylabs\/openfactory@|github:AgentlyLabs\/openfactory#v)\d+\.\d+\.\d+/g, run.replace(/^npx --yes /, ''))
+export const pagesFor = (team, to, run) => team.files.map((f) => ({ ...f, text: f.text.replace(/(?:@manatsa\/dispatcher@|github:manatsa\/Dispatcher#v)\d+\.\d+\.\d+/g, run.replace(/^npx --yes /, ''))
   .replace(new RegExp(`(^|[^\\w./-]|(?<![\\w.])\\./)${team.home.replace('.', '\\.')}/`, 'gm'), (_, before) => `${before}${to}/`) }));

@@ -66,9 +66,9 @@ export function plan(dir, facts, run, team = null) {
   const files = [
     ...(guided ? [] : [{ file: 'AGENTS.md', text: template(empty ? 'new.md' : 'code.md', values), why: 'how agents work here, for every agent' },
       { file: 'CLAUDE.md', text: '@AGENTS.md\n', why: 'Claude Code reads the same file' }]),
-    ...(pages ? pages.map((p) => ({ file: `${home}/${p.file}`, text: p.text, why: [...its.roles.values(), ...its.workTypes.values(), ...its.extensions.values()].find((x) => x.file === p.file)?.does ?? 'of your saved team' })) : roles ? [{ file: `${home}/factory.json`, text: `${JSON.stringify({ openfactory: 1, name: DEFAULT.name, title: DEFAULT.title }, null, 2)}\n`, why: 'the team and how work moves: change it as you like' },
+    ...(pages ? pages.map((p) => ({ file: `${home}/${p.file}`, text: p.text, why: [...its.roles.values(), ...its.workTypes.values(), ...its.extensions.values()].find((x) => x.file === p.file)?.does ?? 'of your saved team' })) : roles ? [{ file: `${home}/factory.json`, text: `${JSON.stringify({ dispatcher: 1, name: DEFAULT.name, title: DEFAULT.title }, null, 2)}\n`, why: 'the team and how work moves: change it as you like' },
       ...PAGES.filter((f) => !guided || !f.startsWith('workflows/')).map(page)] : []),
-    ...((guided || above.length) && !(pages && team.limits) ? [] : [{ file: '.openfactory.json', text: pages && team.limits ? `${JSON.stringify(team.limits, null, 2)}\n` : template('limits.json', values), why: pages && team.limits ? 'the limits of your saved team' : 'the first limits, counted from Git: change them to what you expect' }]),
+    ...((guided || above.length) && !(pages && team.limits) ? [] : [{ file: '.dispatcher.json', text: pages && team.limits ? `${JSON.stringify(team.limits, null, 2)}\n` : template('limits.json', values), why: pages && team.limits ? 'the limits of your saved team' : 'the first limits, counted from Git: change them to what you expect' }]),
     ...(roles || mine ? holders.flatMap((a) => teams.flatMap((t) => [...t.roles.values()].filter((r) => !t.held.find((x) => x.id === r.id)?.held.includes(a.id)).map((r) => roleFile(a, r, t.home)))) : []),
     { file: '.gitignore', text: `${[...IGNORE, ...(empty ? ['dist/', 'build/'] : [])].join('\n')}\n`, why: 'keeps secrets and installed packages out of Git' },
   ];
@@ -137,7 +137,7 @@ export function put(dir, files) {
 // The first result, kept outside the project, for the comparison at the end.
 export function keep(result) {
   try {
-    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'openfactory-')), 'before.json');
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dispatcher-')), 'before.json');
     make(file, JSON.stringify(result));
     return file;
   } catch { return null; }

@@ -9,13 +9,13 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const where = (f) => (f.file ? `${f.file}${f.line ? `:${f.line}` : ''}` : '');
 
 // What the audit proved and what it was told are never one number.
-export const score = (r) => `${r.met} of ${r.rows.length} rows pass${r.onWord ? `, ${r.onWord} of them on the team's word` : ''}${r.facts?.standard?.without?.length ? `, and ${r.facts.standard.without.length} of OpenFactory's rows are left out` : ''}`;
+export const score = (r) => `${r.met} of ${r.rows.length} rows pass${r.onWord ? `, ${r.onWord} of them on the team's word` : ''}${r.facts?.standard?.without?.length ? `, and ${r.facts.standard.without.length} of Dispatcher's rows are left out` : ''}`;
 
 export function toText(r) {
   const about = [START[r.facts.start], r.facts.stacks.join(', '), r.facts.packageManager, r.facts.tests.files && `${r.facts.tests.files} test file${r.facts.tests.files === 1 ? '' : 's'}`, r.facts.agents.length && `set up for ${r.facts.agents.join(', ')}`].filter(Boolean);
-  const out = [`OpenFactory: ${score(r)}`, `Found ${about.join(' · ')}`];
+  const out = [`Dispatcher: ${score(r)}`, `Found ${about.join(' · ')}`];
   const mine = r.facts.standard;
-  if (mine) out.push(`Held to this factory's own standard: ${mine.own} ${mine.own === 1 ? 'row' : 'rows'} of its own${mine.without.length ? `, and without these of OpenFactory: ${mine.without.join(', ')}` : ''}`);
+  if (mine) out.push(`Held to this factory's own standard: ${mine.own} ${mine.own === 1 ? 'row' : 'rows'} of its own${mine.without.length ? `, and without these of Dispatcher: ${mine.without.join(', ')}` : ''}`);
   out.push(...rowsOf(r));
   for (const d of r.departments ?? []) out.push('', `DEPARTMENT ${d.title} (${d.facts.factory.home}): ${score(d)}`, ...rowsOf(d));
   out.push('', "✗ broken   + missing   ? the repo can't show it   ! worth a look, doesn't fail   i note");

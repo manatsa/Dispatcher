@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: A security problem
-    url: https://github.com/AgentlyLabs/openfactory/security/advisories/new
+    url: https://github.com/manatsa/Dispatcher/security/advisories/new
     about: Tell us in private, never in a public issue.

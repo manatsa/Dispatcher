@@ -1,8 +1,8 @@
 # Security
 
-People run OpenFactory because of a link, so a fault that lets it write, connect, start a program or show a key is urgent.
+People run Dispatcher because of a link, so a fault that lets it write, connect, start a program or show a key is urgent.
 
-**Report it in private:** [open a security report](https://github.com/AgentlyLabs/openfactory/security/advisories/new). Please don't open a
+**Report it in private:** [open a security report](https://github.com/manatsa/Dispatcher/security/advisories/new). Please don't open a
 public issue for it. Send the smallest project that shows the fault.
 
 What counts:

@@ -4,7 +4,7 @@ Read only the rows you are changing. How your agent does each is in its own guid
 
 ## A first setup, whole
 
-`openfactory setup` made one `AGENTS.md` that can hold six rows. Fill every line in angle brackets from the project and leave none. Keep the
+`dispatcher setup` made one `AGENTS.md` that can hold six rows. Fill every line in angle brackets from the project and leave none. Keep the
 headings, since people and the audit look for them. "How we work" and "Ask first" hold as they are: add this project's own examples, and change
 a line only where the project already works another way.
 
@@ -19,7 +19,7 @@ The other rows are a CI job that runs the tests (`fresh-copy`), and `upkeep` and
 }
 ```
 
-That goes in `.openfactory.json` in the top folder. Use `yes` instead of `skip` for something that really runs elsewhere, and say
+That goes in `.dispatcher.json` in the top folder. Use `yes` instead of `skip` for something that really runs elsewhere, and say
 where.
 
 Only the person's own words, or a place in the project that says it, make an answer. The docs and history may name schedules and tools. Point to the place
@@ -90,12 +90,12 @@ Clone the project to a temporary folder, follow the README and run the check. Wh
 variable, a file that is only on one machine. Add the lockfile if there is none (the commit is theirs), and have CI run the tests.
 
 The CI job for a first setup runs the one check command and nothing else. To keep the standard in CI too, name
-`openfactory check` in your report as its own job, once every row passes: before that it fails on every change. The file to copy is
-https://github.com/AgentlyLabs/openfactory/blob/v1.23.0/templates/openfactory.yml. The badge is that job's own, so it is only
+`dispatcher check` in your report as its own job, once every row passes: before that it fails on every change. The file to copy is
+https://github.com/manatsa/Dispatcher/blob/v1.23.0/templates/dispatcher.yml. The badge is that job's own, so it is only
 green when the check is:
 
 ```markdown
-[![OpenFactory](https://github.com/<owner>/<repo>/actions/workflows/openfactory.yml/badge.svg)](https://github.com/AgentlyLabs/openfactory)
+[![Dispatcher](https://github.com/<owner>/<repo>/actions/workflows/dispatcher.yml/badge.svg)](https://github.com/manatsa/Dispatcher)
 ```
 
 ## self-check

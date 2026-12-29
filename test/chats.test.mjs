@@ -17,7 +17,7 @@ import { discard } from '../src/run.mjs';
 const posix = { skip: process.platform === 'win32' && 'the stand-in for an agent is a shell program' };
 
 const lines = (...all) => all.map((x) => JSON.stringify(x)).join('\n');
-const spot = () => { const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'of-chat-'))); process.env.OPENFACTORY_HOME = path.join(top, 'home'); const folder = path.join(top, 'project'); fs.mkdirSync(folder); return { top, folder }; };
+const spot = () => { const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'of-chat-'))); process.env.DISPATCHER_HOME = path.join(top, 'home'); const folder = path.join(top, 'project'); fs.mkdirSync(folder); return { top, folder }; };
 // Stands in for an agent: it writes down how it was called and what it was told, and answers like Claude Code.
 const agent = (top, more = '') => { const file = path.join(top, 'agent.mjs'); fs.writeFileSync(file, `#!${process.execPath}
 import fs from 'node:fs';
@@ -102,7 +102,7 @@ test('chats, accounts and factories stand beside every page, and a chat fits eve
     assert.ok(out.every((l) => size(l) <= width), `${view} at ${width}`);
   }
   const out = frame({ ...state, draft: '' }, { width: 132, height: 38 }).map(plain).join('\n');
-  for (const part of [/by Agently/, /the last words/, /almost/, /91%/, /ctrl x stop/]) assert.match(out, part);
+  for (const part of [/by Acad/, /the last words/, /almost/, /91%/, /ctrl x stop/]) assert.match(out, part);
   assert.doesNotMatch(out, /CHATS|FACTORIES|ACCOUNTS/); // a chat has the whole window until a person opens the menu
   const beside = frame({ ...state, draft: '', menu: true }, { width: 132, height: 38 }).map(plain).join('\n');
   for (const part of [/CHATS/, /FACTORIES/, /ACCOUNTS/, /the last words/]) assert.match(beside, part);
@@ -135,7 +135,7 @@ test('words are written where the cursor stands, and an account is chosen while 
 
 test('only an account a person added can be taken off, and only once it is signed out', { skip: process.platform === 'win32' }, async () => {
   const { top } = spot();
-  const at = path.join(process.env.OPENFACTORY_HOME, 'accounts', 'extra'); fs.mkdirSync(at, { recursive: true });
+  const at = path.join(process.env.DISPATCHER_HOME, 'accounts', 'extra'); fs.mkdirSync(at, { recursive: true });
   fs.writeFileSync(path.join(at, 'account.json'), JSON.stringify({ name: 'extra', agent: 'claude-code' }));
   const bin = path.join(top, 'bin'); fs.mkdirSync(bin);
   const old = process.env.PATH; process.env.PATH = `${bin}${path.delimiter}${old}`;

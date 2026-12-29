@@ -1,4 +1,4 @@
-# The OpenFactory standard
+# The Dispatcher standard
 
 Version 1. The standard of the [software factory](factories/software), the first of the [AI factories](README.md#what-an-ai-factory-is): a project in which any coding agent can find work, build it, check it and ship it, and people
 decide what matters.
@@ -8,7 +8,7 @@ passes, **fails** when something is missing or broken, and is **asked** when the
 schedule in someone's account. A row says what must be true, never how, so your
 tools, your process and your own rules go on top. No row names an agent: [one file per agent](agents/) says how that agent does it.
 
-`npx github:AgentlyLabs/openfactory` tests exactly these rows. It shows the file behind every pass, so you can judge the evidence yourself.
+`npx github:manatsa/Dispatcher` tests exactly these rows. It shows the file behind every pass, so you can judge the evidence yourself.
 
 ## Find
 
@@ -73,7 +73,7 @@ The agent handles failed checks and comments. Who may merge what is written down
 
 ## Answering for what the repo can't show
 
-A row that is asked, missing for a good reason or done elsewhere is answered in `.openfactory.json`. The report shows such an answer
+A row that is asked, missing for a good reason or done elsewhere is answered in `.dispatcher.json`. The report shows such an answer
 as said by the team, with its day, apart from what the audit found itself. It counts for 180 days: then someone looks again.
 
 ```json

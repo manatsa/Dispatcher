@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/AgentlyLabs/openfactory/main/schemas/report.schema.json",
-  "title": "OpenFactory report (openfactory --json)",
+  "$id": "https://raw.githubusercontent.com/manatsa/Dispatcher/main/schemas/report.schema.json",
+  "title": "Dispatcher report (dispatcher --json)",
   "description": "SPEC.md, section 6.",
   "type": "object",
   "required": [
@@ -135,7 +135,7 @@
         },
         "standard": {
           "type": "object",
-          "description": "Only when the factory brings its own standard: how many rows are its own, and which of OpenFactory's it leaves out.",
+          "description": "Only when the factory brings its own standard: how many rows are its own, and which of Dispatcher's it leaves out.",
           "required": [
             "own",
             "without"
@@ -343,7 +343,7 @@
       "type": "boolean"
     },
     "history": {
-      "description": "Only from \"openfactory report --json\": counts from the Git history, or null without one.",
+      "description": "Only from \"dispatcher report --json\": counts from the Git history, or null without one.",
       "oneOf": [
         {
           "type": "null"

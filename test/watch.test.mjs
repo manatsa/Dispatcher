@@ -41,7 +41,7 @@ test('watch compares two files, exits 1 when a number needs a look, and writes n
   const say = (value) => fs.writeFileSync(file, JSON.stringify({ facts: [{ id: 'wait', value, at: new Date().toISOString(), note: '12 runs waited' }] }));
   say(39.2);
   assert.equal(run('--facts', file).status, 2, 'no limits yet');
-  fs.writeFileSync(path.join(dir, '.openfactory.json'), JSON.stringify({ watch: { wait: limit } }));
+  fs.writeFileSync(path.join(dir, '.dispatcher.json'), JSON.stringify({ watch: { wait: limit } }));
   const over = run('--facts', file);
   assert.equal(over.status, 1);
   assert.match(over.stdout, /✗ Slowest tenth of small test runs waits: 39\.2 min {2}\(at most 5 min\)\n {6}12 runs waited\n {6}Why it matters: an agent stands still/);
@@ -51,7 +51,7 @@ test('watch compares two files, exits 1 when a number needs a look, and writes n
   assert.equal(JSON.parse(ok.stdout).rows[0].state, 'ok');
   assert.equal(run().status, 2);
   assert.equal(run('--facts', path.join(dir, 'none.json')).status, 2);
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['.openfactory.json', 'facts.json']);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['.dispatcher.json', 'facts.json']);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

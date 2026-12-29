@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/AgentlyLabs/openfactory/main/schemas/answers.schema.json",
-  "title": "OpenFactory answers (.openfactory.json)",
-  "description": "What the team says about rows that the repository can't show (SPEC.md, section 5), and the limits of its own numbers for `openfactory watch`.",
+  "$id": "https://raw.githubusercontent.com/manatsa/Dispatcher/main/schemas/answers.schema.json",
+  "title": "Dispatcher answers (.dispatcher.json)",
+  "description": "What the team says about rows that the repository can't show (SPEC.md, section 5), and the limits of its own numbers for `dispatcher watch`.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -103,7 +103,7 @@
     "goals": {
       "type": "string",
       "pattern": "^(?!.*\\.\\.)[\\w-][\\w./-]*$",
-      "description": "The folder of your goals, one file for each big piece of work, for `openfactory goals` and the screen."
+      "description": "The folder of your goals, one file for each big piece of work, for `dispatcher goals` and the screen."
     },
     "expects": {
       "type": "object",

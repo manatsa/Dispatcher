@@ -45,7 +45,7 @@ test('an empty folder gets them too, and starts in Git', () => {
 });
 
 test('the building blocks never replace a file or leave the project', { skip: process.platform === 'win32' && 'links need rights there' }, () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'openfactory-out-'));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatcher-out-'));
   const dir = project({ 'package.json': pkg, 'a.test.js': '', '.gitignore': 'mine\n' });
   fs.symlinkSync(out, path.join(dir, '.github'));
   fs.symlinkSync(path.join(out, 'gone.md'), path.join(dir, 'CLAUDE.md'));
@@ -66,7 +66,7 @@ test('a setup that is there keeps its files, and a plan writes none', () => {
   assert.ok(!fs.existsSync(path.join(dir, 'AGENTS.md')));
   const fresh = project({ 'package.json': pkg, 'a.test.js': '' });
   assert.match(run('setup', fresh, '--plan').stdout, /=== AGENTS\.md[\s\S]*=== \.github\/workflows\/check\.yml/);
-  assert.deepEqual(names(fresh), ['AGENTS.md', 'CLAUDE.md', 'factory/factory.json', ...['builder', 'lead', 'reviewer'].map((r) => `factory/roles/${r}.md`), ...['bug', 'feature', 'migration', 'review', 'upkeep', 'urgent'].map((w) => `factory/workflows/${w}.md`), ...['check', 'design', 'hosting'].map((x) => `factory/extensions/${x}.md`), '.openfactory.json', ...['builder', 'lead', 'reviewer'].map((r) => `.claude/agents/${r}.md`), '.gitignore', '.github/workflows/check.yml']);
+  assert.deepEqual(names(fresh), ['AGENTS.md', 'CLAUDE.md', 'factory/factory.json', ...['builder', 'lead', 'reviewer'].map((r) => `factory/roles/${r}.md`), ...['bug', 'feature', 'migration', 'review', 'upkeep', 'urgent'].map((w) => `factory/workflows/${w}.md`), ...['check', 'design', 'hosting'].map((x) => `factory/extensions/${x}.md`), '.dispatcher.json', ...['builder', 'lead', 'reviewer'].map((r) => `.claude/agents/${r}.md`), '.gitignore', '.github/workflows/check.yml']);
   assert.equal(run('setup', os.homedir()).status, 2);
 });
 
@@ -81,7 +81,7 @@ test('CI is written only where the files at the top show how to install and test
 });
 
 test('git never starts through a link, and fix writes nothing', { skip: process.platform === 'win32' && 'links need rights there' }, () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'openfactory-out-'));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatcher-out-'));
   const dir = project({}, { git: false });
   fs.symlinkSync(out, path.join(dir, '.git'));
   run('new', dir);
@@ -168,7 +168,7 @@ test('a department takes what the main team has under the same name, and a folde
   assert.match(run('add', 'seo', other).stderr, /doesn't fit next to your team yet, so nothing was added[\s\S]*uses "voice", which asks a person first/);
   assert.ok(!fs.existsSync(path.join(other, 'factory/departments')));
   const large = project({ 'packages/app/package.json': pkg, 'packages/app/a.test.js': '' });
-  assert.ok(!names(path.join(large, 'packages/app')).includes('.openfactory.json'));
+  assert.ok(!names(path.join(large, 'packages/app')).includes('.dispatcher.json'));
 });
 
 test('every test file keeps its folders in one that goes with it', () => {

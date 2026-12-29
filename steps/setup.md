@@ -4,14 +4,14 @@ For the coding agent doing the setup. The goal: this project meets [the standard
 work in it, **build** it, **check** it and **ship** it. If the person asked only for an audit, do steps 1 and 2,
 report the verdicts, and change nothing.
 
-`openfactory` below means `npx --yes github:AgentlyLabs/openfactory#v1.23.0`. `openfactory guide <name>` prints any other file named here.
+`dispatcher` below means `npx --yes github:manatsa/Dispatcher#v1.23.0`. `dispatcher guide <name>` prints any other file named here.
 
-**The building blocks come first, and the command puts them in place:** `openfactory setup` makes `AGENTS.md`, the file that points Claude Code to
-it, `factory/` with a page for each role and each workflow (`openfactory guide factory` explains them), a file for each role in `.claude/agents/`,
+**The building blocks come first, and the command puts them in place:** `dispatcher setup` makes `AGENTS.md`, the file that points Claude Code to
+it, `factory/` with a page for each role and each workflow (`dispatcher guide factory` explains them), a file for each role in `.claude/agents/`,
 `.gitignore` and a CI job that runs the tests. A project with instructions of its own keeps them, and gets the last two where none is, and the
 roles where it has none: there your part is to repair and to add what is missing, and to make `factory/roles/` agree with its own rules and
-point to it from its guide in one line. Did you come here through `openfactory guide`? Then run `openfactory
-setup` now, or `openfactory setup --plan` when the person asked to see a plan first. **Your part is to make them fit this project:** fill
+point to it from its guide in one line. Did you come here through `dispatcher guide`? Then run `dispatcher
+setup` now, or `dispatcher setup --plan` when the person asked to see a plan first. **Your part is to make them fit this project:** fill
 every line in angle brackets in `AGENTS.md`, build the check, and prove it.
 
 **Ask nothing.** The message that brought you here is the go for the whole setup. The person sees one message from you, at the end. What
@@ -54,7 +54,7 @@ That goes for a check too: if one can't run here, say "not checked" and still wr
 
 ## 1. Audit
 
-Run `openfactory` in the project's top folder. The setup command said where it kept the result from before, for step 4.
+Run `dispatcher` in the project's top folder. The setup command said where it kept the result from before, for step 4.
 
 It reads the repo and runs none of its code. Without Node 18 or newer, test each row of the standard by reading.
 
@@ -64,7 +64,7 @@ It reads the repo and runs none of its code. Without Node 18 or newer, test each
 |---|---|---|
 | `setup` | A setup exists | All the steps below. Fix what is broken before adding anything. |
 | `code` | Code, but no agent setup | The same steps, for a whole first setup, sized to the project. |
-| `empty` | An empty folder | Read `openfactory guide new` instead of the steps below. |
+| `empty` | An empty folder | Read `dispatcher guide new` instead of the steps below. |
 
 The script finds facts. You judge them:
 
@@ -79,7 +79,7 @@ The script finds facts. You judge them:
    agent can work out, a rule the code clearly doesn't follow.
 4. **Settle the `?` rows from what is there.** One that names a file is yours to read. Which tools are connected and which schedules run
    may stand in the docs or the history. Nothing says? Then the row stays open, and the person answers it in their own time: put
-   the exact lines for `.openfactory.json` in your report (`openfactory guide standard` shows how). Never answer for them.
+   the exact lines for `.dispatcher.json` in your report (`dispatcher guide standard` shows how). Never answer for them.
 
 ## 2. Decide
 
@@ -91,7 +91,7 @@ the three to five that would hurt most if they were wrong, from the docs or the 
 
 A working check comes first, because everything after it depends on it. Then true instructions, then the rest.
 
-Read `openfactory guide build`, only for the rows you are changing, and the guide for the agent they use: `claude-code`,
+Read `dispatcher guide build`, only for the rows you are changing, and the guide for the agent they use: `claude-code`,
 `codex`, `grok-build`, `gemini-cli` or `opencode`. Add an agent's own files only for agents this project uses. If the
 project's agent has no guide, use its current docs, and say so.
 
@@ -112,7 +112,7 @@ project's agent has no guide, use its current docs, and say so.
 2. Run the audit against the first result:
 
    ```bash
-   openfactory --compare <the file the setup command named>
+   dispatcher --compare <the file the setup command named>
    ```
 
    No saved result? Then run it without `--compare`. That never holds up the rest.

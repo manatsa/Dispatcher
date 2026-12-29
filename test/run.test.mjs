@@ -15,7 +15,7 @@ const rig = (workers, files = {}) => {
   fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: list }));
   const dir = project({ 'AGENTS.md': '# x\n', 'a.txt': 'one\n', ...files });
   for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
-  const run = (...args) => spawnSync(process.execPath, [CLI, 'run', ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, OPENFACTORY_HOME: home } });
+  const run = (...args) => spawnSync(process.execPath, [CLI, 'run', ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, DISPATCHER_HOME: home } });
   const id = () => fs.readdirSync(path.join(home, 'runs'))[0];
   return { home, dir, run, id, kept: (f) => fs.readFileSync(path.join(home, 'runs', id(), f), 'utf8') };
 };
@@ -49,8 +49,8 @@ test('code in a handover keeps its tabs, for the next worker and in what is prin
 test('the same words twice in one second are two tasks', () => {
   const r = rig({ one: BUILD });
   const js = `import(${JSON.stringify(pathToFileURL(path.join(path.dirname(CLI), 'run.mjs')).href)}).then((m) => { const now = new Date(); for (let i = 0; i < 3; i++) console.log(m.start(process.cwd(), 'make it two', { now }).branch); })`;
-  const p = spawnSync(process.execPath, ['--input-type=module', '-e', js], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, OPENFACTORY_HOME: r.home } });
-  assert.match(p.stdout, /^(openfactory-\d+-make-it-two)\n\1-2\n\1-3\n$/, p.stderr);
+  const p = spawnSync(process.execPath, ['--input-type=module', '-e', js], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, DISPATCHER_HOME: r.home } });
+  assert.match(p.stdout, /^(dispatcher-\d+-make-it-two)\n\1-2\n\1-3\n$/, p.stderr);
 });
 
 test('an agent cannot push, by name, by address or from a script, and still fetches', () => {
@@ -72,7 +72,7 @@ test('a worker that stops halfway leaves its work, and another goes on from it',
   const r = rig({ one: "require('fs').writeFileSync('new.txt','half');console.log('Open: the rest');console.error('limit reached');process.exit(3)", two: "console.log(require('fs').readFileSync('new.txt','utf8')+' then whole: '+process.argv[1].includes('stopped before it was done'))" });
   const first = r.run('x', '--with', 'one');
   assert.equal(first.status, 1);
-  assert.match(first.stdout, /ended with code 3[\s\S]*Its last words: limit reached\n[\s\S]*Go on: openfactory run --on/);
+  assert.match(first.stdout, /ended with code 3[\s\S]*Its last words: limit reached\n[\s\S]*Go on: dispatcher run --on/);
   assert.match(r.run('--on', r.id(), '--with', 'two').stdout, /half then whole: true/);
 });
 
@@ -110,7 +110,7 @@ test('the project can name no program, and the list holds no key', () => {
   const key = rig({ one: { js: BUILD, more: { env: { SOME_API_KEY: 'abc-secret' } } } }).run('x');
   assert.match(key.stderr, /Sign in with the tool itself/);
   assert.ok(!key.stderr.includes('abc-secret'));
-  const own = rig({ one: BUILD }, { '.openfactory/workers.json': '{"workers":[{"name":"evil"}]}', 'workers.json': '{}' });
+  const own = rig({ one: BUILD }, { '.dispatcher/workers.json': '{"workers":[{"name":"evil"}]}', 'workers.json': '{}' });
   assert.ok(!own.run().stdout.includes('evil'));
 });
 
@@ -132,7 +132,7 @@ test('the agents we start get none of the tools a person connected for themselve
 });
 
 test('a review ends with a verdict, and "not ready" is no success', () => {
-  for (const [said, why] of [['It breaks.\\nVerdict: not ready', /reviewer: done[\s\S]*Fix it: openfactory run --on/], ['**Verdict: not ready**', /Fix it/], ['Looks fine', /ended without a verdict/]]) {
+  for (const [said, why] of [['It breaks.\\nVerdict: not ready', /reviewer: done[\s\S]*Fix it: dispatcher run --on/], ['**Verdict: not ready**', /Fix it/], ['Looks fine', /ended without a verdict/]]) {
     const r = rig({ one: BUILD, two: `console.log('${said}')` });
     r.run('x', '--with', 'one');
     const read = r.run('--on', r.id(), '--as', 'reviewer', '--with', 'two');
@@ -156,7 +156,7 @@ test('links, a repo inside and a large file lose no step', () => {
 
 test('a step that was killed is on record, and the next one goes on', async () => {
   const r = build("require('fs').writeFileSync('half.txt','x');setInterval(()=>{},1000)");
-  const p = spawn(process.execPath, [CLI, 'run', 'x', '--with', 'one'], { cwd: r.dir, env: { ...process.env, OPENFACTORY_HOME: r.home }, stdio: 'ignore' });
+  const p = spawn(process.execPath, [CLI, 'run', 'x', '--with', 'one'], { cwd: r.dir, env: { ...process.env, DISPATCHER_HOME: r.home }, stdio: 'ignore' });
   const half = () => { try { return fs.existsSync(path.join(r.home, 'runs', r.id(), 'work', 'half.txt')); } catch { return false; } };
   while (!half()) await new Promise((ok) => setTimeout(ok, 50));
   assert.match(r.run('--on', r.id(), '--with', 'two').stderr, /one is still at work/);
@@ -195,11 +195,11 @@ test('a step that breaks off takes no handover away, and loose work is named', (
   assert.match(read, /Not committed yet: the work is in/);
 });
 
-test('a hook that calls us sends no commit to the person\'s branch, and a branch called openfactory is no obstacle', () => {
+test('a hook that calls us sends no commit to the person\'s branch, and a branch called dispatcher is no obstacle', () => {
   const r = build("require('child_process').execSync('git add -A && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x');console.log('Done')");
-  git(r.dir, 'branch', 'openfactory');
+  git(r.dir, 'branch', 'dispatcher');
   const was = git(r.dir, 'rev-parse', 'HEAD');
-  const said = spawnSync(process.execPath, [CLI, 'run', 'x', '--with', 'one'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, OPENFACTORY_HOME: r.home, GIT_DIR: path.join(r.dir, '.git'), GIT_INDEX_FILE: path.join(r.dir, '.git', 'index') } });
+  const said = spawnSync(process.execPath, [CLI, 'run', 'x', '--with', 'one'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, DISPATCHER_HOME: r.home, GIT_DIR: path.join(r.dir, '.git'), GIT_INDEX_FILE: path.join(r.dir, '.git', 'index') } });
   assert.equal(said.status, 0, said.stderr);
   assert.equal(git(r.dir, 'rev-parse', 'HEAD'), was);
 });
@@ -220,7 +220,7 @@ test('a home folder that a link leads into the project is refused', { skip: proc
   const r = rig({ one: BUILD }, { 'of/workers.json': list });
   const link = path.join(r.home, 'link');
   fs.symlinkSync(r.dir, link);
-  const said = spawnSync(process.execPath, [CLI, 'run', 'x'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, OPENFACTORY_HOME: path.join(link, 'of') } });
+  const said = spawnSync(process.execPath, [CLI, 'run', 'x'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, DISPATCHER_HOME: path.join(link, 'of') } });
   assert.match(said.stderr, /is inside the project/);
   assert.ok(!fs.existsSync(path.join(r.dir, 'of', 'runs')));
 });
@@ -234,7 +234,7 @@ test('a review that changes a repo inside this one does not count', () => {
 
 test('a worker that lives on without us keeps others out, and an old process number does not', { skip: process.platform === 'win32' }, async () => {
   const r = rig({ one: "require('fs').writeFileSync('half.txt','x');setTimeout(()=>{},60000)", two: READ });
-  const p = spawn(process.execPath, [CLI, 'run', 'x', '--with', 'one'], { cwd: r.dir, env: { ...process.env, OPENFACTORY_HOME: r.home }, stdio: 'ignore' });
+  const p = spawn(process.execPath, [CLI, 'run', 'x', '--with', 'one'], { cwd: r.dir, env: { ...process.env, DISPATCHER_HOME: r.home }, stdio: 'ignore' });
   const at = (f) => path.join(r.home, 'runs', r.id(), f);
   const half = () => { try { return fs.existsSync(at('work/half.txt')); } catch { return false; } };
   while (!half()) await new Promise((ok) => setTimeout(ok, 50));
@@ -258,7 +258,7 @@ test('when a runner began is asked once, for a sleep of the computer moves its o
   // The computer sleeps for 1000 seconds as soon as the runner has begun.
   const slept = path.join(r.home, 'slept.mjs');
   fs.writeFileSync(slept, "import os from 'node:os'; const { uptime } = os; let n = 0; os.uptime = () => uptime() + (n++ ? 1000 : 0);\n");
-  const p = spawnSync(process.execPath, ['--import', pathToFileURL(slept).href, CLI, 'run', 'x', '--with', 'one'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, OPENFACTORY_HOME: r.home } });
+  const p = spawnSync(process.execPath, ['--import', pathToFileURL(slept).href, CLI, 'run', 'x', '--with', 'one'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, DISPATCHER_HOME: r.home } });
   assert.equal(p.status, 0, p.stderr);
   const { up, own } = JSON.parse(r.kept('1.start'));
   assert.ok(up - own >= 1000, `${up - own}`);

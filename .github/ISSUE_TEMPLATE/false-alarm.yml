@@ -12,4 +12,4 @@ body:
       description: The text or file it read, and why the verdict is wrong.
     validations: { required: true }
   - type: input
-    attributes: { label: Version, description: From openfactory --version }
+    attributes: { label: Version, description: From dispatcher --version }

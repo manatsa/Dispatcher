@@ -1,6 +1,6 @@
-# OpenFactory specification
+# Dispatcher specification
 
-**Version 1.** OpenFactory is the open standard for AI factories. This is its first one, the software factory: what it must have, and how to tell. It
+**Version 1.** Dispatcher is the open standard for AI factories. This is its first one, the software factory: what it must have, and how to tell. It
 fixes what must be true and leaves how to each team. This page is for people who build tools on the standard, or who want to know exactly what a verdict means. To set up a
 project you need only the [README](README.md); for the nine rows in plain words, read [STANDARD.md](STANDARD.md).
 
@@ -23,7 +23,7 @@ The words MUST, MUST NOT, SHOULD and MAY are used as in [RFC 2119](https://www.r
 |---|---|
 | **Project** | One folder and what is in it, usually a git repository |
 | **Agent** | A program that changes code from instructions in plain language, such as Claude Code or Codex |
-| **Checker** | A program that tests a project against this specification. `openfactory` is one. |
+| **Checker** | A program that tests a project against this specification. `dispatcher` is one. |
 | **Station** | One of four stages of work: `find`, `build`, `check`, `ship`, in that order |
 | **Row** | One requirement, with a fixed `id` |
 | **Finding** | One thing a checker noticed, with a level |
@@ -46,7 +46,7 @@ A checker MUST judge these nine rows and MUST report them in this order. The tea
 | `check` | `second-review` | A review by a second agent, asked for in CI, the instructions, an agent's review rules or the team's factory, with no way around it in the factory's workflows unless CI reviews every change |
 | `ship` | `merge` | What the agent does until a change is through, and who decides the merge |
 
-[Each row with an example that fails and one that passes](docs/rows.md) shows how `openfactory` tests them.
+[Each row with an example that fails and one that passes](docs/rows.md) shows how `dispatcher` tests them.
 
 ## 3. Findings
 
@@ -61,7 +61,7 @@ A checker MUST judge these nine rows and MUST report them in this order. The tea
 A finding of level `problem` MUST rest on something the checker read, and SHOULD name the file and the line. When a checker isn't sure that
 something is broken, it MUST use `warn` or `ask` instead: **a false alarm is a defect of the checker, not of the project.**
 
-`missing` means that the checker didn't find it. `openfactory` looks for certain names, headings and English wording, so a thing can be there and still count as missing. Its
+`missing` means that the checker didn't find it. `dispatcher` looks for certain names, headings and English wording, so a thing can be there and still count as missing. Its
 message MUST say what it looked for.
 
 ## 4. Verdicts
@@ -86,7 +86,7 @@ the standard when every row is `pass` or `skip`.
 
 ## 5. Answers
 
-A team answers for a row in `.openfactory.json` in the project's top folder
+A team answers for a row in `.dispatcher.json` in the project's top folder
 ([schema](schemas/answers.schema.json)):
 
 ```json
@@ -114,7 +114,7 @@ has another field is a `problem`. A checker MUST show that the row and its words
 
 ### The team's own factory
 
-A project MAY describe its team in `factory/`, or in `.factory/`: `factory.json` with `"openfactory": 1`, a page for each role in `roles/` and one for
+A project MAY describe its team in `factory/`, or in `.factory/`: `factory.json` with `"dispatcher": 1`, a page for each role in `roles/` and one for
 each kind of work in `workflows/`. [The form](docs/factory.md). A checker that reads it MUST report a page that breaks the form, or names a role
 or a step that isn't there, as a `problem` of `instructions`. A fact of a step is one line. It MUST report `missing` for `second-review` when a workflow has a way to its end on
 which no other role that reviews has read what a role that edits made. A review by an agent in CI covers every way. Which roles there are is the team's choice, but when none reviews and CI doesn't
@@ -122,7 +122,7 @@ either, that is `missing` for `second-review` too. A checker MUST ignore a folde
 
 ## 6. The report
 
-`openfactory --json` prints one object ([schema](schemas/report.schema.json)):
+`dispatcher --json` prints one object ([schema](schemas/report.schema.json)):
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -145,7 +145,7 @@ SHOULD read the `id`.
 | `1` | With `check` only: it doesn't |
 | `2` | The command itself was wrong |
 
-In a terminal, `openfactory` offers to open a coding agent when a row fails, and `new`, `setup` and `fix` always do. After that the exit code is the agent's.
+In a terminal, `dispatcher` offers to open a coding agent when a row fails, and `new`, `setup` and `fix` always do. After that the exit code is the agent's.
 
 ## 7. Agent files
 
@@ -170,14 +170,14 @@ People run a checker because a link told them to. So it:
 - MUST remove terminal control codes from everything it prints.
 - MUST end on hostile input: endless files, very long lines, broken JSON, folders it may not open.
 
-[How `openfactory` keeps these](docs/how-it-works.md#why-it-is-safe-to-run), and the test behind each.
+[How `dispatcher` keeps these](docs/how-it-works.md#why-it-is-safe-to-run), and the test behind each.
 
 ## 9. Conformance
 
 - **A project** conforms to version 1 when a conforming checker says it meets the standard. Whoever claims that SHOULD also say how many rows
   rest on the team's word, as in "9 of 9 rows pass, 2 of them on the team's word".
 - **A checker** conforms to version 1 when it judges the nine rows (2), uses the levels and verdicts as given (3, 4), honours answers (5), prints a
-  report that fits the schema (6) and keeps every rule in 8. It MAY find more or less than `openfactory` within a row.
+  report that fits the schema (6) and keeps every rule in 8. It MAY find more or less than `dispatcher` within a row.
 
 This version passes on form where form is all a file can show: that a check is named, not that it is good. A checker MUST say so where it matters, and
 [the setup](steps/setup.md#4-prove-it) covers the rest by breaking the program in a copy.
@@ -187,4 +187,4 @@ This version passes on form where form is all a file can show: that a check is n
 - **This specification** has whole numbers. A new or removed row, a stricter test or a changed field in the report needs a new version. A clearer
   sentence doesn't.
 - **The tool** follows [semantic versioning](https://semver.org). It says which version of the specification it checks in `version`.
-- Found a hole, or a rule that can't hold for some agent? [Open an issue](https://github.com/AgentlyLabs/openfactory/issues) before a pull request.
+- Found a hole, or a rule that can't hold for some agent? [Open an issue](https://github.com/manatsa/Dispatcher/issues) before a pull request.

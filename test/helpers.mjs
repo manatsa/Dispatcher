@@ -12,7 +12,7 @@ const made = [];
 process.on('exit', () => made.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
 
 export function project(files, { git = true, remote = false } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfactory-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatcher-'));
   made.push(dir);
   for (const [f, body] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
@@ -47,5 +47,5 @@ A second agent reviews each change. After opening a pull request, fix failed che
 export const complete = {
   'package.json': pkg, 'a.test.js': '', 'AGENTS.md': guide,
   '.github/workflows/ci.yml': 'jobs:\n  t:\n    steps:\n      - run: npm test\n',
-  '.openfactory.json': { answers: { upkeep: { yes: 'Weekly dead code task, in the owner\'s account', on: today }, tools: { skip: 'Nothing runs, so there are no errors to see', on: today } } },
+  '.dispatcher.json': { answers: { upkeep: { yes: 'Weekly dead code task, in the owner\'s account', on: today }, tools: { skip: 'Nothing runs, so there are no errors to see', on: today } } },
 };

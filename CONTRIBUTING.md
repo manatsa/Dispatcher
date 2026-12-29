@@ -4,7 +4,7 @@
 
 ## How a pull request goes in
 `main` is what people run, so it only holds released versions. Your work starts from `development` and goes back there: choose it as the base of
-your pull request. GitHub suggests `main`; if you forget, we change it for you. `npx --yes github:AgentlyLabs/openfactory#development` runs what comes next.
+your pull request. GitHub suggests `main`; if you forget, we change it for you. `npx --yes github:manatsa/Dispatcher#development` runs what comes next.
 
 1. **Small and about one thing.** For something bigger, or a change to the standard, open an issue first.
 2. **The tests run by themselves,** on Linux and Windows with Node 18 and 22. For your first one, a maintainer starts them after a look at the
@@ -17,7 +17,7 @@ Found a way to make it write, connect or show a key? [SECURITY.md](SECURITY.md) 
 Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Report a false alarm
-The most useful thing you can send. [Open an issue](https://github.com/AgentlyLabs/openfactory/issues) with the line it printed and
+The most useful thing you can send. [Open an issue](https://github.com/manatsa/Dispatcher/issues) with the line it printed and
 the text it read. A fix starts with a test that shows it.
 
 ## Add an agent
@@ -30,7 +30,7 @@ Open an issue first, with a project where the standard was wrong or missed somet
 change goes in, and [ROADMAP.md](ROADMAP.md) what comes next.
 
 ## The check asks for `upkeep` or `tools`
-The answers in `.openfactory.json` are older than 180 days. Look whether they still hold, then change the text or the day.
+The answers in `.dispatcher.json` are older than 180 days. Look whether they still hold, then change the text or the day.
 
 ## Change a page or a picture
 Examples in [docs/rows.md](docs/rows.md) and [docs/example.md](docs/example.md) are run by the tests, so change them like code. The diagrams come from one file:

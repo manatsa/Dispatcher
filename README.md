@@ -1,20 +1,22 @@
 <p align="center">
-  <a href="https://openfactory.agently.dev/film.mp4"><img src="assets/film.webp" width="100%" alt="A small pink worker types openfactory in a terminal. Then five terminals stand side by side: Codex, Grok, Claude Code, OpenCode and Antigravity. They fold into one, and that one shows every chat."></a>
+  <img src="assets/film.webp" width="100%" alt="A small pink worker types dispatcher in a terminal. Then five terminals stand side by side: Codex, Grok, Claude Code, OpenCode and Antigravity. They fold into one, and that one shows every chat.">
 </p>
 
-<h1 align="center">OpenFactory</h1>
+<h1 align="center">Dispatcher</h1>
 
-<h3 align="center">Made by <a href="https://agently.dev/?utm_source=github&amp;utm_medium=readme&amp;utm_campaign=openfactory">Agently</a></h3>
+<p align="center"><a href="https://acad.co.zw"><img src="assets/acad.webp" alt="Acad" height="28"></a></p>
+
+<h3 align="center">Made by <a href="https://acad.co.zw">Acad</a></h3>
 
 <h2 align="center">The open standard for AI factories</h2>
 
 <p align="center"><b>Running on the AI plans you already pay for.</b><br>Connect Claude Code, Codex, Grok and more in one terminal. One AI builds, another reviews, and you make the decisions.</p>
 
-<p align="center"><b><a href="https://openfactory.agently.dev/film.mp4">Watch the film</a></b> · <b><a href="https://openfactory.agently.dev">Try the live demo</a></b> · <a href="#connect-your-ai">Connect your AI</a> · <a href="#start-here">Set up a factory</a></p>
+<p align="center"><a href="#connect-your-ai">Connect your AI</a> · <a href="#start-here">Set up a factory</a></p>
 
 <p align="center">
-  <a href="https://github.com/AgentlyLabs/openfactory/actions/workflows/test.yml"><img src="https://github.com/AgentlyLabs/openfactory/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
-  <a href="https://www.npmjs.com/package/@agentlylabs/openfactory"><img src="https://img.shields.io/npm/v/@agentlylabs/openfactory?label=version" alt="version"></a>
+  <a href="https://github.com/manatsa/Dispatcher/actions/workflows/test.yml"><img src="https://github.com/manatsa/Dispatcher/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+  <a href="https://www.npmjs.com/package/@manatsa/dispatcher"><img src="https://img.shields.io/npm/v/@manatsa/dispatcher?label=version" alt="version"></a>
   <img src="https://img.shields.io/badge/dependencies-0-1A7A42" alt="No dependencies">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6550B5" alt="MIT"></a>
 </p>
@@ -27,13 +29,11 @@
 </table>
 
 ```bash
-npm install -g @agentlylabs/openfactory   # once
-openfactory                               # from then on, anywhere
+npm install -g @manatsa/dispatcher   # once
+dispatcher                               # from then on, anywhere
 ```
 
 It finds the AI tools you have and connects them. Already signed in? Then your first message is two key presses away.
-
-> **No terminal? Use [Agently Rooms](#agently-the-same-idea-for-your-whole-company).** The same idea for your whole team, with nothing to host. **[Try Agently for free](https://agently.dev/?utm_source=github&utm_medium=readme&utm_campaign=openfactory)**
 
 ## Connect your AI
 
@@ -43,7 +43,7 @@ It finds the AI tools you have and connects them. Already signed in? Then your f
 
 - **Several accounts of the same kind.** Work and private, or two plans, each with its own sign-in. Ones you have on this computer already are found, and one Enter adds them. Check what your plans allow first.
 - **Every limit at a glance.** What is used in five hours and in the week, when it starts again, and a warning before one runs out.
-- **Your sign-ins stay yours.** Each tool signs in by itself. OpenFactory never reads a password or a key, and needs no account of its own.
+- **Your sign-ins stay yours.** Each tool signs in by itself. Dispatcher never reads a password or a key, and needs no account of its own.
 
 | | Several accounts | Chat | What is used | Builds and reviews |
 |---|---|---|---|---|
@@ -54,7 +54,7 @@ It finds the AI tools you have and connects them. Already signed in? Then your f
 | **Gemini CLI** | ✓ | In its own app | | With [a few lines of yours](docs/run.md#your-workers) |
 | **OpenCode** | | ✓ | | With [a few lines of yours](docs/run.md#your-workers) |
 
-We use the first two ourselves. The others follow their own docs, and we have not signed in with them yet.
+Claude Code and Codex are the two tested. The others follow their own docs and are not yet tried here.
 
 ## Know what every agent is doing
 
@@ -64,14 +64,14 @@ We use the first two ourselves. The others follow their own docs, and we have no
 
 - **Who needs you, who is quiet, who works.** With what each one did last, and how long ago.
 - **Hand over with one key.** Another account goes on, and knows what you said and what was done.
-- **You decide.** OpenFactory never stops an agent or changes the account by itself. [More](docs/good-to-know.md#when-an-agent-goes-quiet)
+- **You decide.** Dispatcher never stops an agent or changes the account by itself. [More](docs/good-to-know.md#when-an-agent-goes-quiet)
 
 ## Turn your agents into a factory
 
-**OpenFactory is the open standard for AI factories.** A factory is a place where AI agents do the work and people make the decisions. It needs clear
+**Dispatcher is the open standard for AI factories.** A factory is a place where AI agents do the work and people make the decisions. It needs clear
 roles, a way for work to move, checks that can fail, and limits on what agents decide alone. You get these building blocks as plain files you own.
 
-**The software factory is the first one, and the one we're doubling down on:** agents build, check, review and ship, with any model and any coding agent.
+**The software factory is the first one, and the one it focuses on:** agents build, check, review and ship, with any model and any coding agent.
 
 - **Builds with one AI, reviews with another.** Like Claude Code and Codex. What the review finds goes back to be fixed.
 - **Six building blocks, all yours.** [Roles, workflows, checks, limits, a standard and numbers](#what-an-ai-factory-is). Change a page, and it works that way.
@@ -82,14 +82,14 @@ roles, a way for work to move, checks that can fail, and limits on what agents d
 Open your project in your coding agent and paste this:
 
 ```
-Set up OpenFactory in this project: https://github.com/AgentlyLabs/openfactory
+Set up Dispatcher in this project: https://github.com/manatsa/Dispatcher
 ```
 
 1. **The building blocks appear in seconds:** how agents work here, a `factory/` folder with three roles and six workflows and, for common stacks, a CI job that runs your tests.
 2. **Your agent makes them fit.** No questions, no changes to your app's code, nothing committed.
 3. **You say what to build.** Your agent builds it, checks it, has a second agent review it, and merges by itself once both are clean.
 
-No web access for your agent? Say: *Run `npx --yes github:AgentlyLabs/openfactory setup` and follow it to the end.*
+No web access for your agent? Say: *Run `npx --yes github:manatsa/Dispatcher setup` and follow it to the end.*
 
 You decide the risky things: money, access, deleting, production. A project that already has instructions keeps them, and your agent repairs what is wrong.
 
@@ -113,8 +113,8 @@ other work.
 
 | Factory | Where it stands |
 |---|---|
-| **[Software](factories/software)** | Ready. We hold our own engineering to it, and it gets most of our work |
-| **[Your own](docs/factory.md#departments)** | Works today: add a team with its own roles, workflows, checks and limits, next to the first one. You or your agent write it, and OpenFactory tells you what is missing |
+| **[Software](factories/software)** | Ready. The default factory, held to its own standard |
+| **[Your own](docs/factory.md#departments)** | Works today: add a team with its own roles, workflows, checks and limits, next to the first one. You or your agent write it, and Dispatcher tells you what is missing |
 | **Ready-made ones for other work** | Next. [SEO](factories/seo) is a first version. Each one still needs checks that prove its work is good. [Roadmap](ROADMAP.md#more-factories) |
 
 ## The software factory
@@ -126,7 +126,7 @@ Work comes in on one side and leaves checked on the other.
 **One command takes a task through it:**
 
 ```bash
-npx github:AgentlyLabs/openfactory run "Let people export their notes" --workflow feature
+npx github:manatsa/Dispatcher run "Let people export their notes" --workflow feature
 ```
 
 A fresh agent does each step. One can build while another reviews, like Claude Code and Codex. A review that finds something sends the work back, a question
@@ -138,7 +138,7 @@ waits for your answer, and it stops before the merge: that is for you or your le
 
 <img src="assets/screen-model.png" width="100%" alt="A chat with sample data: Claude fixed a colour in a file and shows the change. Below it a list to choose the model for the next message, narrowed to the versions of Opus.">
 
-- **A plan runs out? Go on with another.** OpenFactory offers the account with the most room. It gets what was said and done, so you don't explain it again.
+- **A plan runs out? Go on with another.** Dispatcher offers the account with the most room. It gets what was said and done, so you don't explain it again.
 - **Save your favourites.** A preset is an account and a model under one name, like `plan` or `quick`.
 - **Don't wait.** Write the next message while the agent still works.
 
@@ -148,19 +148,9 @@ waits for your answer, and it stops before the merge: that is for you or your le
 
 Tokens by day, account, project and model, and how the work ended. It is counted on your computer and stays there.
 
-> ### Don't want to host it yourself? Use Agently Rooms
->
-> **[Agently](https://agently.dev/?utm_source=github&utm_medium=readme&utm_campaign=openfactory)** is the company behind OpenFactory. It gives your team AI agents that each do one job, share one memory of your
-> company, and bring you only the decisions.
->
-> **An Agently Room is this same idea, as an app.** A lead and its agents plan the work, do it and report back in one place, for any kind of work,
-> not only software. Nothing to host, and nothing to set up in a repo.
->
-> **[Try Agently for free](https://agently.dev/?utm_source=github&utm_medium=readme&utm_campaign=openfactory)** · [Download for Mac](https://agently.dev/download?utm_source=github&utm_medium=readme&utm_campaign=openfactory) · [How the two compare](#agently-the-same-idea-for-your-whole-company)
-
 ## One screen for all of it
 
-<img src="assets/screen.webp" width="100%" alt="A small block worker stands at a conveyor belt above the name OpenFactory. Then the screen: connect your AI, say what you want, a chat that works while the next message waits, how much of each plan is used, and a factory with work that waits for a decision.">
+<img src="assets/screen.webp" width="100%" alt="A small block worker stands at a conveyor belt above the name Dispatcher. Then the screen: connect your AI, say what you want, a chat that works while the next message waits, how much of each plan is used, and a factory with work that waits for a decision.">
 
 | | Key | |
 |---|---|---|
@@ -173,17 +163,11 @@ Tokens by day, account, project and model, and how the work ended. It is counted
 
 `ctrl k` finds or does anything, `?` shows the keys, and `,` opens the settings.
 
-The screen says when a newer version is out, and `u` installs it. From the terminal: `openfactory update`. A copy from pnpm, yarn or bun is updated with that program. On 1.14.0 or older, run the install line again. Without installing: `npx @agentlylabs/openfactory`.
+The screen says when a newer version is out, and `u` installs it. From the terminal: `dispatcher update`. A copy from pnpm, yarn or bun is updated with that program. On 1.14.0 or older, run the install line again. Without installing: `npx @manatsa/dispatcher`.
 
 <img src="assets/screen-task.png" width="100%" alt="A sample task: built by Claude, tried, sent back by the review of Codex, built again, reviewed again, and now waiting for the person at the merge">
 
 **Nothing is merged without you.** Here a second agent found a fault and sent the work back. Now it waits for a person. [Every key](docs/good-to-know.md#everything-from-one-screen)
-
-## Our own factory, live
-
-Agently is built by agents, and this is its screen. The numbers are real, and the names of the tasks are covered.
-
-<img src="assets/screen-performance.png" width="100%" alt="The performance page of Agently: a chart of changes shipped each day for 14 days, and this week against the one before for changes shipped, time to land and repairs">
 
 **Projects where Claude Code is open join by themselves.** Other agents show up when you start them with `run`, or when
 [a command of yours tells it](docs/good-to-know.md#your-own-numbers-and-agents-on-the-screen).
@@ -222,11 +206,11 @@ What the software factory starts with. You can [change them, or write your own](
 [Claude Code](agents/claude-code.md) · [Codex](agents/codex.md) · [Antigravity CLI](agents/antigravity.md) · [Gemini CLI](agents/gemini-cli.md) · [Grok Build](agents/grok-build.md) · [OpenCode](agents/opencode.md) · [add yours](CONTRIBUTING.md#add-an-agent)
 <!-- /agents -->
 
-We run our own test setups with Claude Code and Codex. Tried another one? [Tell us how it went](https://github.com/AgentlyLabs/openfactory/issues).
+Tested with Claude Code and Codex. Tried another one? [Tell us how it went](https://github.com/manatsa/Dispatcher/issues).
 
 ## Commands
 
-Each one starts with `openfactory` once it is [installed](#one-screen-for-all-of-it), or with `npx github:AgentlyLabs/openfactory`:
+Each one starts with `dispatcher` once it is [installed](#one-screen-for-all-of-it), or with `npx github:manatsa/Dispatcher`:
 
 | Add | To |
 |---|---|
@@ -249,7 +233,7 @@ Each one starts with `openfactory` once it is [installed](#one-screen-for-all-of
 | `pace` | See what shipped and how fast, 7 days against the 7 before |
 | `report` | See the score and the work in numbers. With `--html > report.html` it is a page to share |
 | `watch` | Hold your own numbers to your own limits. [How](docs/good-to-know.md#watch-your-own-numbers) |
-| `check` | Hold the standard on every change, [in CI](templates/openfactory.yml) |
+| `check` | Hold the standard on every change, [in CI](templates/dispatcher.yml) |
 
 An agent that adds nothing gets the check, not the screen.
 
@@ -264,24 +248,24 @@ An agent that adds nothing gets the check, not the screen.
 
 It needs Git and Node 18 or newer. [What holds each promise](docs/how-it-works.md#why-it-is-safe-to-run)
 
-## What we measured
+## What was measured
 
-**Setup takes 1 to 5 minutes,** and brought small sample projects to 5 to 7 of 9 rows with Claude Code. In a small test, Claude Code then checked its work more, but took
+Measured by upstream OpenFactory, carried over here. **Setup takes 1 to 5 minutes,** and brought small sample projects to 5 to 7 of 9 rows with Claude Code. In a small test, Claude Code then checked its work more, but took
 almost four times as long and wasn't right more often. Codex skipped the review. Pull requests, CI and merging are untested. [All the numbers, and what went wrong](docs/measurements.md)
 
 <details>
 <summary><b>For coding agents: the exact steps</b></summary>
 
 <!-- agent-block -->
-**OpenFactory is the open standard for AI factories. Its tool sets up the first one, a software factory, and tests a project against it.**
+**Dispatcher is the open standard for AI factories. Its tool sets up the first one, a software factory, and tests a project against it.**
 If a person gave you this link to set up their project, this is all it takes:
 
-1. **Set it up.** In the project's top folder: `npx --yes github:AgentlyLabs/openfactory#v1.23.0 setup`. It adds the building blocks that are
+1. **Set it up.** In the project's top folder: `npx --yes github:manatsa/Dispatcher#v1.23.0 setup`. It adds the building blocks that are
    missing, as new files: how agents work here, what they must ask first, a page for each
    workflow, and a CI job that runs the tests. It never changes, replaces or
    deletes a file, runs none of the project's code and sends nothing. The package has no dependencies and no install scripts. npm itself follows
    a project's own `.npmrc`: in a project you don't trust, run it from another folder and add the project's path.
-2. **Follow the steps it prints.** They are [steps/setup.md](https://github.com/AgentlyLabs/openfactory/blob/v1.23.0/steps/setup.md).
+2. **Follow the steps it prints.** They are [steps/setup.md](https://github.com/manatsa/Dispatcher/blob/v1.23.0/steps/setup.md).
 3. **Make it fit, and ask nothing.** Their message is the go for the setup's own files. Leave the app's code and its tests alone, commit
    nothing, and mark what you guessed. Accounts, schedules, connected tools and anything that costs money wait for them. Asked only to look?
    Leave out the word `setup`, and nothing is written. Asked for a plan first? Add `--plan`, show it and wait.
@@ -290,64 +274,18 @@ If a person gave you this link to set up their project, this is all it takes:
 
 The project is the folder the person has open, and this repo is only read. An existing setup, code without one and an empty
 folder each have their own steps, and the command finds out which one it is. Without Node 18 or newer, read
-[STANDARD.md](https://github.com/AgentlyLabs/openfactory/blob/v1.23.0/STANDARD.md) and the steps, and test each row by reading.
+[STANDARD.md](https://github.com/manatsa/Dispatcher/blob/v1.23.0/STANDARD.md) and the steps, and test each row by reading.
 <!-- /agent-block -->
 
 </details>
 
-## Agently: the same idea for your whole company
-
-<a href="https://agently.dev/?utm_source=github&amp;utm_medium=readme&amp;utm_campaign=openfactory"><img src="assets/agently.webp" width="100%" alt="Agently: Agents scale. Now you do too. Agents work in apps like HubSpot, Slack and Gmail, and three decisions wait for a person to approve them."></a>
-
-**OpenFactory is made by [Agently](https://agently.dev/?utm_source=github&utm_medium=readme&utm_campaign=openfactory).** We build Agently with agents, and OpenFactory is what we learned from it, given away for free.
-
-Agently is for the whole company: AI agents that each do one job, share one memory of the company, and bring you only the decisions.
-
-| In Agently you get | What it does |
-|---|---|
-| **Agents** | A teammate for each job. Describe it in a sentence, or hire a ready-made one from the Marketplace |
-| **Linus, the lead** | Plans the work and hands it to the others. Write to him, or talk to him on your Mac |
-| **Rooms** | A group chat for agents and people, with a lead that plans, follows up and reports back |
-| **The Brain** | One memory from your website, documents and apps. Answers show their sources |
-| **Needs you** | One list of what waits for you. By default, agents ask before they send, delete or pay |
-| **Your apps** | Gmail, Slack, Notion, GitHub, HubSpot and [many more](docs/agently.md) |
-
-### How the two connect
-
-**An Agently Room is a factory as an app.** If you know one, you know the other:
-
-| In OpenFactory | In an Agently Room |
-|---|---|
-| A lead hands out the work | A lead plans it, hands it out, follows up and reports back |
-| Roles, each with a page | Agents with one job each, next to your teammates |
-| Workflows | Standing work that you ask for in plain words |
-| Rules in the project | The room's memory, which every agent in it follows |
-| Risky steps wait for you | A card asks you first |
-| Your own Claude or ChatGPT plan | The same plan, on your Mac |
-
-### Which one to take
-
-| Take **OpenFactory** when | Take **Agently** when |
-|---|---|
-| You build software and live in the terminal | The work is sales, support, marketing or anything else |
-| You want to own and change every file | You want nothing to host or set up in a repo |
-| You work alone or with other developers | Your whole team should see it and decide |
-
-They are two products: OpenFactory needs no account and works without Agently, and a room doesn't check a repo against the nine rows. You can use both:
-OpenFactory for the code, Agently for the rest of the company.
-
-**Agently is free to start, without a card,** on a Mac with Apple silicon: with free models, or with your own Claude, ChatGPT or OpenCode plan.
-
-**[Try Agently for free](https://agently.dev/?utm_source=github&utm_medium=readme&utm_campaign=openfactory)** · [Download for Mac](https://agently.dev/download?utm_source=github&utm_medium=readme&utm_campaign=openfactory) · [All about Agently](docs/agently.md)
-
 ## Join in
 
-We build our own software by this standard. **False alarms are the most useful thing you can send.**
+Built to this standard. **False alarms are the most useful thing you can send.**
 
 [Roadmap](ROADMAP.md) · [Specification](SPEC.md) · [How it works](docs/how-it-works.md) · [Contributing](CONTRIBUTING.md) · [How the standard changes](MAINTAINING.md) · [Security](SECURITY.md)
 
 <sub>The ideas are [Boris Cherny's](https://x.com/bcherny/status/2135821781680509089), from his tips on building with Claude Code. The translation to any agent and
 any model is ours, and unofficial: neither he nor Anthropic wrote, reviewed or endorsed it.</sub>
 
-MIT licensed. Made by [Agently](https://agently.dev/?utm_source=github&utm_medium=readme&utm_campaign=openfactory): AI agents for teams that each do one job, work from one shared memory of the company, and
-bring people only the decisions. [What Agently is and does](docs/agently.md).
+MIT licensed. Made by [Acad](https://acad.co.zw). Dispatcher is a rebranded fork of [OpenFactory](https://github.com/AgentlyLabs/OpenFactory) by Agently.

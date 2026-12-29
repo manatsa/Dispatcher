@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const top = fs.mkdtempSync(path.join(os.tmpdir(), 'of-more-'));
-process.env.OPENFACTORY_HOME = path.join(top, 'of');
+process.env.DISPATCHER_HOME = path.join(top, 'of');
 const { answerOf, canChat, chatOf, newChatIn, send } = await import('../src/chats.mjs');
 const { askAccount, fromBilling, fromGroups, kinds } = await import('../src/accounts.mjs');
 const { AGENTS } = await import('../src/agents.mjs');

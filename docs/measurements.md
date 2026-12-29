@@ -1,7 +1,7 @@
-# What we measured
+# What was measured
 
-Small numbers, on small made-up projects, on one Mac. They show where the setup changed what agents do, and where it didn't. They don't show
-that your project gets better. Did you try it on yours? [Tell us what happened](https://github.com/AgentlyLabs/openfactory/issues), the bad parts first.
+Measured by upstream OpenFactory and carried over to Dispatcher. Small numbers, on small made-up projects, on one Mac. They show where the setup changed what agents do, and where it didn't. They don't show
+that your project gets better. Did you try it on yours? [Tell us what happened](https://github.com/manatsa/Dispatcher/issues), the bad parts first.
 
 ## Does the setup itself work?
 

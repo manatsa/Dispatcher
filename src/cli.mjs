@@ -35,18 +35,18 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const REPO = pkg.homepage;
 const COMMAND = Object.keys(pkg.bin)[0];
-const RUN = 'npx --yes github:AgentlyLabs/openfactory';
+const RUN = 'npx --yes github:manatsa/Dispatcher';
 const GUIDES = { setup: 'steps/setup.md', fix: 'steps/fix.md', build: 'steps/build.md', new: 'steps/new-project.md', 'first-job': 'steps/first-job.md', standard: 'STANDARD.md', factory: 'docs/factory.md', goals: 'docs/goals.md', ...Object.fromEntries(AGENTS.map((a) => [a.id, `agents/${a.id}.md`])) };
 // Each names the package too: an agent that can't open the page searches for the name, and other projects share it.
 const follow = (job) => `Run \`${RUN} ${job}\` and follow it to the end, without asking me anything. More: ${REPO}`;
 const JOBS = {
   new: { ask: `Set up this empty folder for coding agents. ${follow('new')}`, does: 'Sets up how the work goes in an empty folder. Then you say what you want to build.' },
-  setup: { ask: `Set up OpenFactory in this project: ${REPO}`, does: "Gives this project the setup it is missing. Your app's code stays as it is, and nothing is committed." },
+  setup: { ask: `Set up Dispatcher in this project: ${REPO}`, does: "Gives this project the setup it is missing. Your app's code stays as it is, and nothing is committed." },
   fix: { ask: `Repair the agent setup of this project. ${follow('fix')}`, does: 'Makes the setup you have true again, and adds nothing new.' },
 };
 
 const HELP = `${COMMAND} ${pkg.version}
-Sets up a project for coding agents, and tests it against the OpenFactory standard. Sends nothing.
+Sets up a project for coding agents, and tests it against the Dispatcher standard. Sends nothing.
 "new" and "setup" add the building blocks that are missing, as new files. "run" starts an agent of yours. All the others only read.
 
   ${COMMAND} new               start a project in an empty folder
@@ -72,7 +72,7 @@ Sets up a project for coding agents, and tests it against the OpenFactory standa
   ${COMMAND} usage             what is used of each plan, and by what (--days 30, --json)
 
   ${COMMAND} run "<task>"      give a task to an agent, in a worktree of its own. For projects you trust
-      --with <worker>         which one, from ~/.openfactory/workers.json or the agents found here
+      --with <worker>         which one, from ~/.dispatcher/workers.json or the agents found here
       --workflow <name>       follow a page of factory/workflows/, with a fresh agent for each step, until a person is needed
       --review-with <worker>  another one for the steps that only read
                               without these two, the AI you chose for each role on the Setup page works
@@ -132,7 +132,7 @@ function build(r, dir, job, dry, asJson, team) {
   let files;
   try { files = plan(dir, { ...r.facts, departments: (r.departments ?? []).map((d) => d.facts.factory) }, `${RUN}#v${pkg.version}`, team); } catch (e) { say(e.message); return false; }
   const list = (some) => some.map((f) => `  ${f.file.padEnd(Math.max(...some.map((x) => x.file.length)))} ${f.why}`).join('\n');
-  const stays = team?.limits && !files.some((f) => f.file === '.openfactory.json') ? 'Your .openfactory.json stays as it is, so the limits of the saved team were not added.' : null;
+  const stays = team?.limits && !files.some((f) => f.file === '.dispatcher.json') ? 'Your .dispatcher.json stays as it is, so the limits of the saved team were not added.' : null;
   if (stays && (dry || asJson)) console.error(stays);
   if (dry) return console.log(files.length ? `Would add these new files, and change none:\n\n${files.map((f) => `=== ${f.file}\n${f.text}`).join('\n')}` : 'No file would be added: what is missing here belongs in files you have.');
   const before = keep({ ...r, tool: pkg.version });
@@ -282,7 +282,7 @@ async function runTask(argv) {
       const branch = git(task.work, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim();
       const loose = git(task.work, ['status', '--porcelain']).stdout.trim() !== '';
       const how = r.failed ? `"${r.at.title}" stopped: ${r.failed.why}\nLog: ${r.failed.log}\nGo on: ${on} ${r.reads ? '--review-with' : '--with'} <worker>` : r.end ? 'The workflow is at its end.' : `${r.stop.replace(/[.?!]$/, '')}${/[?!]$/.test(r.stop) ? r.stop.at(-1) : '.'}\n${ask ? `Answer: ${on} --answer "..."` : `Go on after it: ${on} --next <step>`}`;
-      return console.log(lines(`${r.run.steps.findLast((s) => s.handover)?.handover ?? ''}\n\n${how}\nThe work is in ${task.work}, ${branch ? `on the branch ${branch}` : 'on no branch'}${loose ? ', and not all of it is committed' : ''}. Nothing was pushed, merged or put live by OpenFactory.`));
+      return console.log(lines(`${r.run.steps.findLast((s) => s.handover)?.handover ?? ''}\n\n${how}\nThe work is in ${task.work}, ${branch ? `on the branch ${branch}` : 'on no branch'}${loose ? ', and not all of it is committed' : ''}. Nothing was pushed, merged or put live by Dispatcher.`));
     }
     if (!before) does = assign([{ id: 'builder' }, { id: 'reviewer', reads: true }], { names: await signedIn(names, who !== undefined || chosen.builder), who, chosen });
     const worker = workerFor(role, role === 'reviewer');
@@ -351,7 +351,7 @@ async function openAll(argv, view) {
     for (const [s, n] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) process.once(s, () => { endAll(); process.exit(n); });
     const read = await Promise.all(all.map((f) => statusOf(f, cli)));
     if (argv.includes('--json')) return console.log(JSON.stringify({ version: 1, tool: pkg.version, factories: all.map((f, i) => ({ name: f.name, folder: f.folder, verdict: verdict(read[i]), ...read[i] })) }, null, 2));
-    if (!all.length) return console.log('No factory yet. Go to a project and run: openfactory open .');
+    if (!all.length) return console.log('No factory yet. Go to a project and run: dispatcher open .');
     const status = Object.fromEntries(all.map((f, i) => [f.folder, read[i]]));
     return console.log([null, ...all].map((_, at) => frame({ factories: all, at, status }, { width: 110, height: 40 }).map((l) => l.trimEnd()).join('\n').trimEnd()).join('\n\n'));
   } catch (e) { process.exitCode = 2; return console.error(clean(e.message)); }
@@ -403,7 +403,7 @@ async function main(argv) {
   if (bi >= 0) return fail('--branch goes with pace');
   if (command === 'goals') {
     const all = clean(goals(dir));
-    console.log(argv.includes('--json') ? JSON.stringify(all, null, 2) : all.length ? toGoals(all, clean(path.basename(path.resolve(dir)))) : 'No goals yet: name their folder as "goals" in .openfactory.json (openfactory guide goals)');
+    console.log(argv.includes('--json') ? JSON.stringify(all, null, 2) : all.length ? toGoals(all, clean(path.basename(path.resolve(dir)))) : 'No goals yet: name their folder as "goals" in .dispatcher.json (dispatcher guide goals)');
     if (all.some((g) => g.look.length || g.ask.length)) process.exitCode = 1;
     return undefined;
   }

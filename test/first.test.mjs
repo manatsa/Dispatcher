@@ -155,7 +155,7 @@ test('a message whose screen was closed before the answer came is not sent by th
   const again = start({ view: 'chats' });
   await again.until(/a slow one/);
   await again.key(ENTER);
-  await again.until(/Not sent, because OpenFactory was closed[^]*later/);
+  await again.until(/Not sent, because Dispatcher was closed[^]*later/);
   assert.equal(calls().length, 1);
   await again.key(ENTER);
   await again.until(/❯ later[^]*Done\./);
@@ -202,8 +202,8 @@ test('a command is only one when it is complete, and the list offers what fits',
 });
 
 test('a preset is kept in a new file each time, and one whose account is gone says so', () => {
-  const before = process.env.OPENFACTORY_HOME;
-  process.env.OPENFACTORY_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'of-preset-'));
+  const before = process.env.DISPATCHER_HOME;
+  process.env.DISPATCHER_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'of-preset-'));
   try {
     keepPreset({ name: 'plan', account: 'claude', model: 'big' });
     keepPreset({ name: 'plan', account: 'claude', model: 'bigger' }, { was: 'plan' });
@@ -213,8 +213,8 @@ test('a preset is kept in a new file each time, and one whose account is gone sa
     set('opening', false);
     set('opening', true);
     assert.equal(settings().opening, true);
-    assert.ok(fs.readdirSync(path.join(process.env.OPENFACTORY_HOME, 'settings')).length >= 2, 'nothing is written over');
-  } finally { fs.rmSync(process.env.OPENFACTORY_HOME, { recursive: true }); if (before === undefined) delete process.env.OPENFACTORY_HOME; else process.env.OPENFACTORY_HOME = before; }
+    assert.ok(fs.readdirSync(path.join(process.env.DISPATCHER_HOME, 'settings')).length >= 2, 'nothing is written over');
+  } finally { fs.rmSync(process.env.DISPATCHER_HOME, { recursive: true }); if (before === undefined) delete process.env.DISPATCHER_HOME; else process.env.DISPATCHER_HOME = before; }
 });
 
 test('the footer, the help and the keys come from one table', () => {
@@ -392,7 +392,7 @@ test('two more accounts at once get two names, and one whose screen ended meanwh
     await s.until(/3 connected/);
     for (const n of ['work', 'claude-2']) assert.equal(JSON.parse(fs.readFileSync(path.join(top, 'home/accounts', n, 'account.json'), 'utf8')).name, n);
   });
-  const begun = () => { const at = path.join(process.env.OPENFACTORY_HOME, 'accounts/work'); fs.mkdirSync(path.join(at, 'home'), { recursive: true }); fs.writeFileSync(path.join(at, 'begun-1.json'), JSON.stringify({ agent: 'claude-code', pid: 2 ** 22 + 1, at: new Date().toISOString() })); };
+  const begun = () => { const at = path.join(process.env.DISPATCHER_HOME, 'accounts/work'); fs.mkdirSync(path.join(at, 'home'), { recursive: true }); fs.writeFileSync(path.join(at, 'begun-1.json'), JSON.stringify({ agent: 'claude-code', pid: 2 ** 22 + 1, at: new Date().toISOString() })); };
   for (const [how, file] of [['in', 'account.json'], ['out', 'left-1']]) await open({ claude: how }, { before: begun }, async (s, { top }) => {
     const at = path.join(top, 'home/accounts/work', file);
     for (let i = 0; i < 200 && !fs.existsSync(at); i += 1) await new Promise((r) => setTimeout(r, 30));
@@ -447,9 +447,9 @@ test('moving by rows keeps the column, and a long text loses nothing', () => {
 });
 
 const alone0 = async (does) => {
-  const before = process.env.OPENFACTORY_HOME;
-  process.env.OPENFACTORY_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'of-wait-'));
-  try { await does(process.env.OPENFACTORY_HOME); } finally { fs.rmSync(process.env.OPENFACTORY_HOME, { recursive: true }); if (before === undefined) delete process.env.OPENFACTORY_HOME; else process.env.OPENFACTORY_HOME = before; }
+  const before = process.env.DISPATCHER_HOME;
+  process.env.DISPATCHER_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'of-wait-'));
+  try { await does(process.env.DISPATCHER_HOME); } finally { fs.rmSync(process.env.DISPATCHER_HOME, { recursive: true }); if (before === undefined) delete process.env.DISPATCHER_HOME; else process.env.DISPATCHER_HOME = before; }
 };
 
 test('a waiting message is never lost and never sent twice, whatever ends in between', () => alone0((top) => {

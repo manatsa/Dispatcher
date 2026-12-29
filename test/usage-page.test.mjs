@@ -42,8 +42,8 @@ test('when a limit is used up is said only with enough readings of the same time
 });
 
 test('readings of an account are kept by the hour, and a damaged one is passed over', () => {
-  process.env.OPENFACTORY_HOME = path.join(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'of-read-'))), 'home');
-  const at = path.join(process.env.OPENFACTORY_HOME, 'limits', 'claude-code');
+  process.env.DISPATCHER_HOME = path.join(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'of-read-'))), 'home');
+  const at = path.join(process.env.DISPATCHER_HOME, 'limits', 'claude-code');
   fs.mkdirSync(at, { recursive: true });
   const put = (hours, text) => fs.writeFileSync(path.join(at, `${iso(-hours).slice(0, 13)}.json`), text ?? JSON.stringify(read(hours, 100 - hours, iso(1))));
   put(1); put(2); put(3, '{"at": 12, "lim'); put(24 * 20);
@@ -53,7 +53,7 @@ test('readings of an account are kept by the hour, and a damaged one is passed o
 
 test("what our own records say: how it ended, how long it took and what it used, never a person's stop and never words", () => {
   const home = path.join(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'of-own-'))), 'home');
-  process.env.OPENFACTORY_HOME = home;
+  process.env.DISPATCHER_HOME = home;
   const run = path.join(home, 'runs', 'r1');
   fs.mkdirSync(path.join(home, 'chats', 'c1'), { recursive: true }); fs.mkdirSync(run, { recursive: true });
   const ended = (file, text) => { fs.writeFileSync(file, text); fs.utimesSync(file, now / 1000 - 3540, now / 1000 - 3540); };
@@ -122,7 +122,7 @@ test('the menu says the new tokens of the week, and never a number nobody counte
 
 test('an account or model with few cases gets no verdict', () => {
   const one = { kind: 'task', id: 't', title: 'Search', account: 'codex', agent: 'codex', model: null, ok: true, seconds: 120, fresh: 5000, again: 1, at: now - HOUR };
-  assert.match(text(), /Nothing was done through OpenFactory/);
+  assert.match(text(), /Nothing was done through Dispatcher/);
   assert.match(text({ own: [one, one] }), /model not said, tasks +2 so far, too few to say/);
   assert.match(text({ own: Array(12).fill(one) }), /12 of 12 ended well, 2 min each/);
 });
@@ -143,7 +143,7 @@ test('Usage has its own place in the menu and its own key, d switches the days, 
   assert.match(JSON.stringify(choices({ ...state, view: 'accounts' })[0].parts), /3\.0M new tokens, 2\.0M of them today.*More under Usage: s/);
 });
 
-test('openfactory usage prints the same page, and --json keeps the fields it had', { skip: process.platform === 'win32' }, () => {
+test('dispatcher usage prints the same page, and --json keeps the fields it had', { skip: process.platform === 'win32' }, () => {
   const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'of-print-')));
   const records = path.join(top, '.claude', 'projects', 'p');
   fs.mkdirSync(records, { recursive: true });
@@ -153,7 +153,7 @@ test('openfactory usage prints the same page, and --json keeps the fields it had
   fs.mkdirSync(bin); fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   const { CLAUDE_CONFIG_DIR: _, ...env } = process.env;
   const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
-  const run = (...args) => spawnSync(process.execPath, [cli, 'usage', ...args], { encoding: 'utf8', cwd: top, env: { ...env, HOME: top, PATH: bin, OPENFACTORY_HOME: path.join(top, 'home') } });
+  const run = (...args) => spawnSync(process.execPath, [cli, 'usage', ...args], { encoding: 'utf8', cwd: top, env: { ...env, HOME: top, PATH: bin, DISPATCHER_HOME: path.join(top, 'home') } });
   const week = JSON.parse(run('--json').stdout);
   assert.deepEqual([week.version, week.days, week.accounts.length, week.accounts[0].days.length], [1, 7, 1, 1]);
   const { day: when, ...rest } = week.accounts[0].days[0];

@@ -30,7 +30,7 @@ test('picks the starting point: a setup, code without one, or an empty folder', 
   assert.equal(start({ 'main.py': '' }), 'code');
   assert.equal(start({ 'main.py': '', 'AGENTS.md': '# x' }), 'setup');
   assert.equal(start({ 'main.py': '', '.codex/config.toml': '' }), 'setup');
-  assert.equal(start({ 'main.py': '', '.claude/skills/openfactory/SKILL.md': '---\nname: x\n---' }), 'code');
+  assert.equal(start({ 'main.py': '', '.claude/skills/dispatcher/SKILL.md': '---\nname: x\n---' }), 'code');
 });
 
 test('a project that meets the standard passes every row, for any agent', () => {
@@ -49,8 +49,8 @@ test('each row fails when its own part is taken away', () => {
     'second-review': without('A second agent reviews each change.'), merge: without('A person decides the merge.'),
     instructions: without('npm run build', 'x') && { ...complete, 'AGENTS.md': guide.replace('npm run build', 'npm run gone') },
     'fresh-copy': { ...complete, '.github/workflows/ci.yml': 'jobs:\n  t:\n    steps:\n      - run: echo hi\n' },
-    upkeep: { ...complete, '.openfactory.json': { answers: { tools: { skip: 'Nothing runs, so nothing to see', on: today } } } },
-    tools: { ...complete, '.openfactory.json': { answers: { upkeep: { yes: 'Weekly dead code task', on: today } } } },
+    upkeep: { ...complete, '.dispatcher.json': { answers: { tools: { skip: 'Nothing runs, so nothing to see', on: today } } } },
+    tools: { ...complete, '.dispatcher.json': { answers: { upkeep: { yes: 'Weekly dead code task', on: today } } } },
   };
   for (const [id, files] of Object.entries(cases)) {
     const r = audit(project(files, { remote: true }));
@@ -59,14 +59,14 @@ test('each row fails when its own part is taken away', () => {
 });
 
 test('an answer fills a gap, never hides something broken, and must say something', () => {
-  const broken = audit(project({ ...complete, '.mcp.json': '{ bad', '.openfactory.json': { answers: { tools: { skip: 'We do not need any tools', on: today } } } }));
+  const broken = audit(project({ ...complete, '.mcp.json': '{ bad', '.dispatcher.json': { answers: { tools: { skip: 'We do not need any tools', on: today } } } }));
   assert.equal(row(broken, 'tools').state, 'fail');
-  assert.equal(row(audit(project({ ...complete, '.openfactory.json': { answers: { upkeep: { yes: '' } } } })), 'upkeep').state, 'fail');
-  assert.ok(ids(audit(project({ ...complete, '.openfactory.json': { answers: { nope: { yes: 'something here' } } } }))).includes('bad-answer'));
+  assert.equal(row(audit(project({ ...complete, '.dispatcher.json': { answers: { upkeep: { yes: '' } } } })), 'upkeep').state, 'fail');
+  assert.ok(ids(audit(project({ ...complete, '.dispatcher.json': { answers: { nope: { yes: 'something here' } } } }))).includes('bad-answer'));
 });
 
 test('an answer needs its day, and expires', () => {
-  const at = (on, now) => row(audit(project({ '.openfactory.json': { answers: { upkeep: { yes: 'Weekly dead code task', ...(on ? { on } : {}) } } } }), { today: new Date(now) }), 'upkeep').state;
+  const at = (on, now) => row(audit(project({ '.dispatcher.json': { answers: { upkeep: { yes: 'Weekly dead code task', ...(on ? { on } : {}) } } } }), { today: new Date(now) }), 'upkeep').state;
   assert.equal(at('2026-01-01', '2026-03-01'), 'pass');
   assert.equal(at('2026-01-01', '2026-09-01'), 'ask');
   assert.equal(at('2027-01-01', '2026-01-01'), 'fail');
@@ -241,7 +241,7 @@ test('a scheduled job counts as upkeep only when it starts an agent', () => {
 });
 
 test('its own files are not evidence of a good setup', () => {
-  const r = audit(project({ '.claude/skills/openfactory/SKILL.md': '---\nname: openfactory\ndescription: verify the app\n---\n/code-review' }));
+  const r = audit(project({ '.claude/skills/dispatcher/SKILL.md': '---\nname: dispatcher\ndescription: verify the app\n---\n/code-review' }));
   assert.equal(row(r, 'second-review').state, 'fail');
   assert.equal(row(r, 'self-check').state, 'fail');
 });
@@ -271,7 +271,7 @@ test('command line: exit codes, guides, and the project is left untouched', () =
   const before = list();
   const plain = run(dir);
   assert.equal(plain.status, 0);
-  const asked = /^Set up OpenFactory in this project: .*$/m.exec(fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8'))[0];
+  const asked = /^Set up Dispatcher in this project: .*$/m.exec(fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8'))[0];
   assert.ok(plain.stdout.includes(asked), 'the tool prints the README\'s sentence');
   assert.equal(run('check', dir).status, 1);
   assert.equal(run('check', dir, '--only-broken').status, 1);
@@ -281,7 +281,7 @@ test('command line: exit codes, guides, and the project is left untouched', () =
   assert.equal(JSON.parse(run(dir, '--json').stdout).version, 1);
   assert.equal(run('/no/such/folder').status, 2);
   assert.equal(run('--wat').status, 2);
-  assert.match(plain.stdout, /for a coding agent:\n[\s\S]*npx --yes github:AgentlyLabs\/openfactory#v\d+\.\d+\.\d+ setup/);
+  assert.match(plain.stdout, /for a coding agent:\n[\s\S]*npx --yes github:manatsa\/Dispatcher#v\d+\.\d+\.\d+ setup/);
   assert.match(plain.stdout, /see that rule's test fail/);
   assert.match(run('guide').stdout, /^# Set up a project/);
   assert.match(run('guide', 'codex').stdout, /^# Codex/);
@@ -343,7 +343,7 @@ test('a reviewer that can edit is worth a look, and one that cannot is not', () 
 });
 
 const OWN = { station: 'build', title: 'Work is claimed first', why: 'Two agents edit the same file.', file: 'RULES.md', says: 'claim before you edit' };
-const own = (expects, files = {}, extra = {}) => audit(project({ ...files, '.openfactory.json': JSON.stringify({ expects, ...extra }) }));
+const own = (expects, files = {}, extra = {}) => audit(project({ ...files, '.dispatcher.json': JSON.stringify({ expects, ...extra }) }));
 
 test('a team can hold itself to more than the standard', () => {
   const good = own({ claimed: OWN }, { 'RULES.md': 'Always claim before\n  you edit.' });
@@ -390,7 +390,7 @@ test('hiding keys stays quick on a long text', () => {
 });
 
 test('a link in Git to a file that Git ignores is not enough', { skip: process.platform === 'win32' && 'links need rights there' }, () => {
-  const dir = project({ '.gitignore': 'priv\n', 'priv/x.md': OWN.says, 'docs/a.md': OWN.says, '.openfactory.json': JSON.stringify({ expects: { hidden: { ...OWN, file: 'LINK.md' }, linked: { ...OWN, file: 'pages/a.md' } } }) });
+  const dir = project({ '.gitignore': 'priv\n', 'priv/x.md': OWN.says, 'docs/a.md': OWN.says, '.dispatcher.json': JSON.stringify({ expects: { hidden: { ...OWN, file: 'LINK.md' }, linked: { ...OWN, file: 'pages/a.md' } } }) });
   fs.symlinkSync('priv/x.md', path.join(dir, 'LINK.md'));
   fs.symlinkSync('docs', path.join(dir, 'pages'));
   assert.deepEqual(audit(dir).rows.slice(9).map((r) => r.state), ['fail', 'pass']);

@@ -86,7 +86,7 @@ test('docs/rows.md: what fails is printed so, and what passes makes a project th
     for (const b of passes) {
       if (b.lang === 'markdown') good['AGENTS.md'] += `\n${b.body}\n`;
       if (b.lang === 'yaml') good['.github/workflows/test.yml'] = b.body;
-      if (b.lang === 'json') good[b.body.includes('"answers"') ? '.openfactory.json' : '.mcp.json'] = fresh(b.body);
+      if (b.lang === 'json') good[b.body.includes('"answers"') ? '.dispatcher.json' : '.mcp.json'] = fresh(b.body);
     }
   }
   if (good['.mcp.json']) good['CLAUDE.md'] = '@AGENTS.md\n'; // .mcp.json is Claude Code's, which reads CLAUDE.md
@@ -103,7 +103,7 @@ test('reports, answers and agent files fit their schemas', () => {
     assert.deepEqual(faults(report, board), [], `report ${dir}`);
   }
   const answers = json('schemas/answers.schema.json');
-  for (const body of [read('.openfactory.json'), blocks(read('SPEC.md')).find((b) => b.lang === 'json').body]) assert.deepEqual(faults(answers, JSON.parse(body)), []);
+  for (const body of [read('.dispatcher.json'), blocks(read('SPEC.md')).find((b) => b.lang === 'json').body]) assert.deepEqual(faults(answers, JSON.parse(body)), []);
   const agent = json('schemas/agent.schema.json');
   for (const f of fs.readdirSync(AGENTS_DIR)) assert.deepEqual(faults(agent, JSON.parse(blocks(read(`agents/${f}`).split('## What the audit reads')[1])[0].body)), [], f);
 });
@@ -113,10 +113,10 @@ test('the answers schema refuses what the audit refuses', () => {
   const on = today;
   // A schema can't know which rows the team added, so a name nobody has is for the audit alone.
   const nobody = { nope: { skip: 'long enough reason', on } };
-  assert.ok(audit(project({ ...after, '.openfactory.json': { answers: nobody } }, remote)).findings.some((f) => f.id === 'bad-answer'));
+  assert.ok(audit(project({ ...after, '.dispatcher.json': { answers: nobody } }, remote)).findings.some((f) => f.id === 'bad-answer'));
   for (const bad of [{ 'No row': { skip: 'long enough reason', on } }, { tools: { skip: 'short', on } }, { tools: { yes: 'long enough reason' } }, { tools: { on } }, { tools: { yes: 'long enough reason', skip: 'long enough reason', on } }, { tools: { skip: ' '.repeat(12), on } }, { tools: { skip: 'long enough reason', on: '2026-13-01' } }]) {
     assert.ok(faults(answers, { answers: bad }).length, JSON.stringify(bad));
-    assert.ok(audit(project({ ...after, '.openfactory.json': { answers: bad } }, remote)).findings.some((f) => f.id === 'bad-answer'), JSON.stringify(bad));
+    assert.ok(audit(project({ ...after, '.dispatcher.json': { answers: bad } }, remote)).findings.some((f) => f.id === 'bad-answer'), JSON.stringify(bad));
   }
 });
 
@@ -126,7 +126,7 @@ test('SPEC.md has the rows, the days and the verdicts of the tool', () => {
   assert.ok(spec.includes(`**${ANSWER_DAYS} days**`));
   assert.equal(audit(ROOT).version, Number(/^\*\*Version (\d+)\.\*\*/m.exec(spec)[1]));
   const least = Number(/of at least (\d+) characters/.exec(spec)[1]);
-  const judged = (setup, id, answer) => row(audit(project({ ...setup, ...(answer ? { '.openfactory.json': { answers: { [id]: { on: today, ...answer } } } } : {}) }, remote)), id);
+  const judged = (setup, id, answer) => row(audit(project({ ...setup, ...(answer ? { '.dispatcher.json': { answers: { [id]: { on: today, ...answer } } } } : {}) }, remote)), id);
   assert.deepEqual([least - 1, least].map((n) => judged(notes, 'safety', { skip: 'x'.repeat(n) }).state), ['fail', 'skip']);
   // The rules as the page has them, read line by line, against what the audit says.
   const rules = blocks(spec).find((b) => b.lang === 'text').body.split('\n').map((l) => /^(?:else )?(?:if )?(.*?)\s*-> (.+)$/.exec(l).slice(1));
@@ -134,7 +134,7 @@ test('SPEC.md has the rows, the days and the verdicts of the tool', () => {
   const skip = { skip: 'the owner said so' }; const yes = { yes: 'the owner said so' };
   const seen = new Set();
   for (const [setup, id, answer] of [[before, 'safety', skip], [before, 'safety'], [notes, 'safety', skip], [notes, 'safety', yes], [notes, 'safety'], [notes, 'tools'], [notes, 'tools', yes], [after, 'merge'], [after, 'principles', skip]]) {
-    const levels = audit(project(setup, remote)).findings.filter((f) => f.row === id && f.file !== '.openfactory.json').map((f) => f.level);
+    const levels = audit(project(setup, remote)).findings.filter((f) => f.row === id && f.file !== '.dispatcher.json').map((f) => f.level);
     const [when, verdict] = rules.find(([w]) => holds(w, levels, answer));
     const want = verdict.startsWith('skip when') ? (answer.skip ? 'skip' : 'pass') : verdict;
     assert.equal(judged(setup, id, answer).state, want, `${id} ${JSON.stringify(answer)}`);

@@ -24,7 +24,7 @@ const roles = { lead: { file: 'f/roles/lead.md' }, builder: { file: 'f/roles/bui
 const step = (id, title, by, next) => ({ id, title, by: [by], next: next.map((to) => ({ to })), asks: [] });
 const flow = { id: 'feature', file: 'f/workflows/feature.md', roles, steps: [step('build', '1. Build', 'builder', ['review']), step('review', '2. Review', 'reviewer', ['build', 'merge']), step('merge', '3. Merge', 'lead', ['end'])] };
 const did = (n, id, role, worker, more) => ({ n, step: id, role, worker, reads: role === 'reviewer', ok: true, seconds: 120, began, handover: '', ...more });
-const run = (...steps) => ({ id: 't1', task: 'Export notes', project: '/one', base: 'a'.repeat(40), branch: 'openfactory-t1', work: '/runs/t1/work', flow, steps });
+const run = (...steps) => ({ id: 't1', task: 'Export notes', project: '/one', base: 'a'.repeat(40), branch: 'dispatcher-t1', work: '/runs/t1/work', flow, steps });
 const built = did(1, 'build', 'builder', 'claude', { next: 'review', agent: 'claude-code', session: 's1', changed: true, handover: 'Built it.\nNext: review' });
 const passed = did(2, 'review', 'reviewer', 'codex', { next: 'merge', agent: 'codex', session: 's2', handover: 'A blank name is still taken.\nNext: merge' });
 const helpers = [{ name: 'Claude Code' }, { name: 'Codex' }];
@@ -34,7 +34,7 @@ const shows = (state, dims = { width: 132, height: 90 }) => { const all = frame(
 test('the page of a finished review shows the way, who did it, what changed and what is still open', () => {
   const state = at(run(built, passed), { changed: { id: 'task:t1', files: [{ file: 'export.js', plus: 86, minus: 4 }, { file: 'new.js', plus: null, minus: 0 }], plus: 86, minus: 4 } });
   const page = shows(state);
-  for (const part of [/Your call/, /Build +Review +Merge/, /Claude +⬡ ChatGPT +for lead/, /What happened/, /Ready for "Merge"/, /2 files +│?.*\+86 -4/, /The review by codex said[^]*A blank name is still taken/, /Enter.*Have Claude Code do it/, /OpenFactory itself never merges, and ran no check of its own/]) assert.match(page, part);
+  for (const part of [/Your call/, /Build +Review +Merge/, /Claude +⬡ ChatGPT +for lead/, /What happened/, /Ready for "Merge"/, /2 files +│?.*\+86 -4/, /The review by codex said[^]*A blank name is still taken/, /Enter.*Have Claude Code do it/, /Dispatcher itself never merges, and ran no check of its own/]) assert.match(page, part);
   assert.doesNotMatch(page, /tests? pass/i);
   shows(state, { width: 80, height: 24 }); shows(state, { width: 60, height: 14 });
   assert.match(shows(at(run(built, passed, did(3, 'build', 'builder', 'claude', { next: 'merge', changed: true })))), /Files changed after this review/);
@@ -238,7 +238,7 @@ test('an agent that reports what it does can go on in its session when it stoppe
 const WINDOWS = process.platform === 'win32';
 const role = (more) => `---\nname: R\ndoes: works\n${more}---\n`;
 const PAGE = '---\nname: Page\ndoes: a\nstarts: b\ndone: c\n---\n## Write\n- By: writer\n## Read\n- By: editor\n- Next: write, when it is wrong\n- Next: publish, when it is fine\n## Publish\n- By: lead\n';
-const FILES = { 'factory/factory.json': '{"openfactory":1,"name":"news"}', 'factory/roles/lead.md': role(''), 'factory/roles/writer.md': role('edits: yes\n'), 'factory/roles/editor.md': role('reviews: yes\n'), 'factory/workflows/page.md': PAGE };
+const FILES = { 'factory/factory.json': '{"dispatcher":1,"name":"news"}', 'factory/roles/lead.md': role(''), 'factory/roles/writer.md': role('edits: yes\n'), 'factory/roles/editor.md': role('reviews: yes\n'), 'factory/workflows/page.md': PAGE };
 const FAKE = `const fs=require('fs');const a=process.argv.slice(2);const told=a[a.indexOf('-p')+1];const old=a.includes('--resume')?a[a.indexOf('--resume')+1]:null;
 const say=(o)=>console.log(JSON.stringify({session_id:old??'s-'+(a.some((x)=>x.startsWith('Edit,Write'))?'read':'write'),...o}));
 const end=(t,more)=>{say({type:'result',result:t,...more})};const did=(id,name,input)=>{say({type:'assistant',message:{content:[{type:'tool_use',id,name,input}]}});say({type:'user',message:{content:[{type:'tool_result',tool_use_id:id}]}})};
@@ -258,10 +258,10 @@ function rig() {
   fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: ['one', 'two'].map((name) => ({ name, agent: 'claude-code', command: fake })) }));
   const dir = project({ ...FILES, 'a.txt': 'one\n' });
   for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
-  const env = { ...process.env, OPENFACTORY_HOME: home };
+  const env = { ...process.env, DISPATCHER_HOME: home };
   const go = (...args) => spawnSync(process.execPath, [CLI, 'run', ...args], { cwd: dir, encoding: 'utf8', env });
   const id = () => fs.readdirSync(path.join(home, 'runs'))[0];
-  const within = (f) => { const old = process.env.OPENFACTORY_HOME; process.env.OPENFACTORY_HOME = home; try { return f(); } finally { if (old === undefined) delete process.env.OPENFACTORY_HOME; else process.env.OPENFACTORY_HOME = old; } };
+  const within = (f) => { const old = process.env.DISPATCHER_HOME; process.env.DISPATCHER_HOME = home; try { return f(); } finally { if (old === undefined) delete process.env.DISPATCHER_HOME; else process.env.DISPATCHER_HOME = old; } };
   return { home, dir, env, go, id, within, steps: () => within(() => load(id()).steps) };
 }
 
@@ -323,7 +323,7 @@ test('the AI chosen for a role works, one that is named wins, and one that is go
   const none = r.go('c page', '--workflow', 'page');
   assert.match(none.stderr, /No worker gone, which you chose for the role "editor"/);
   assert.ok(!fs.existsSync(path.join(r.home, 'runs')));
-  assert.ok(!fs.readdirSync(r.dir).includes('.openfactory')); // the project never holds it
+  assert.ok(!fs.readdirSync(r.dir).includes('.dispatcher')); // the project never holds it
 });
 
 test('a task keeps who works on it, nothing is kept when the worker is gone, and another session is never taken for the same agent', { skip: WINDOWS }, async () => {

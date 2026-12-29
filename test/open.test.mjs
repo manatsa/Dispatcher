@@ -20,12 +20,12 @@ const factories = [{ name: 'One', folder: '/one' }, { name: 'Two', folder: '/two
 const screen = (state, width = 110, height = 50) => frame({ factories, now, ...state }, { width, height });
 const first = (more) => ({ factories: [], status: {}, view: 'home', writing: true, wish: {}, accounts: [], chats: [], missing: [], here: '/my-app', ...more });
 const homeFor = (list) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfactory-home-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatcher-home-'));
   if (list) fs.mkdirSync(path.join(dir, 'factories'));
   for (const [i, f] of (list ?? []).entries()) fs.writeFileSync(path.join(dir, 'factories', `${i}.json`), JSON.stringify(f));
   return dir;
 };
-const cli = (home, ...args) => spawnSync(process.execPath, [CLI, 'open', ...args], { encoding: 'utf8', env: { ...process.env, OPENFACTORY_HOME: home, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: '' } });
+const cli = (home, ...args) => spawnSync(process.execPath, [CLI, 'open', ...args], { encoding: 'utf8', env: { ...process.env, DISPATCHER_HOME: home, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: '' } });
 
 test('the keys choose a line, open it and lead back, and pages go round at the end', () => {
   const lines = [{ id: 'a', task: 'do a' }, { id: 'b' }, { id: 'c', to: { tab: 'Numbers', id: 'number:x' } }];
@@ -225,7 +225,7 @@ test('open adds a folder once, reads each factory and changes nothing in it', as
 });
 
 test('a status command brings numbers and agents, and keys in its answer stay hidden', async () => {
-  const dir = project({ ...complete, '.openfactory.json': { watch: { wait: { title: 'Wait', max: 5, unit: 'min', why: 'agents stand still' } } } });
+  const dir = project({ ...complete, '.dispatcher.json': { watch: { wait: { title: 'Wait', max: 5, unit: 'min', why: 'agents stand still' } } } });
   const say = (o) => [process.execPath, '-e', `process.stdout.write(${JSON.stringify(JSON.stringify(o))})`];
   const key = `ghp_${'a1B2'.repeat(9)}`;
   const s = await statusOf({ name: 'x', folder: dir, status: say({ facts: [{ id: 'wait', value: 9, at: new Date().toISOString() }], working: [{ who: 'b', what: `with ${key}` }, { nothing: 1 }] }) }, CLI);
@@ -294,7 +294,7 @@ test('the opening and the first pages fit every window, and say the same without
       for (const l of lines) assert.ok(size(l) <= width, `${size(l)} wide in ${width}`);
     }
   }
-  assert.match(plain(opening({ factories }, 1, { width: 100, height: 40 }).join('\n')), /Made by Agently/);
+  assert.match(plain(opening({ factories }, 1, { width: 100, height: 40 }).join('\n')), /Made by Acad/);
   setDepth(24);
   const colour = screen({ at: 1, status: { '/one': fine } });
   setDepth(0);
@@ -346,9 +346,9 @@ test('a settings file that is a link out of the project is not read, and a name 
   const dir = path.join(top, 'x\x1b]0;hello\x07\ny');
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(top, 'other.json'), '{"watch":{"secret":{"title":"T","max":1,"unit":"","why":"w"}}}');
-  fs.symlinkSync(path.join(top, 'other.json'), path.join(dir, '.openfactory.json'));
-  const before = process.env.OPENFACTORY_HOME;
-  process.env.OPENFACTORY_HOME = path.join(top, 'home');
+  fs.symlinkSync(path.join(top, 'other.json'), path.join(dir, '.dispatcher.json'));
+  const before = process.env.DISPATCHER_HOME;
+  process.env.DISPATCHER_HOME = path.join(top, 'home');
   try {
     remember(dir);
     const [f] = listed();
@@ -357,7 +357,7 @@ test('a settings file that is a link out of the project is not read, and a name 
     const s = await statusOf({ ...f, branch: 'origin/gone' }, CLI);
     assert.deepEqual(s.numbers, []);
     assert.match(s.problems.join('\n'), /No branch origin\/gone here/);
-  } finally { if (before === undefined) delete process.env.OPENFACTORY_HOME; else process.env.OPENFACTORY_HOME = before; fs.rmSync(top, { recursive: true }); }
+  } finally { if (before === undefined) delete process.env.DISPATCHER_HOME; else process.env.DISPATCHER_HOME = before; fs.rmSync(top, { recursive: true }); }
 });
 
 test('a command that cannot be started is an answer, not a crash', async () => {
@@ -366,7 +366,7 @@ test('a command that cannot be started is an answer, not a crash', async () => {
 
 // A home folder with the files Claude Code keeps for its open sessions. The process of this test stands for one that is alive.
 function sessions(list) {
-  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'openfactory-top-'));
+  const top = fs.mkdtempSync(path.join(os.tmpdir(), 'dispatcher-top-'));
   for (const { at = '.claude', pid = process.pid, ...s } of list) {
     fs.mkdirSync(path.join(top, at, 'sessions'), { recursive: true });
     fs.writeFileSync(path.join(top, at, 'sessions', `${pid}.json`), typeof s.raw === 'string' ? s.raw : JSON.stringify({ pid, name: 'lead', status: 'busy', statusUpdatedAt: now, ...s }));
@@ -377,7 +377,7 @@ function sessions(list) {
 test('an open agent makes its project a live factory, from every account and from inside a worktree', () => {
   const dir = repo((run) => { run(now, 'commit', '-q', '--allow-empty', '-m', 'one'); });
   const real = fs.realpathSync.native(dir);
-  const tree = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'openfactory-tree-')), 'login');
+  const tree = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dispatcher-tree-')), 'login');
   assert.equal(spawnSync('git', ['-C', dir, 'worktree', 'add', '-q', '-b', 'fix/login', tree]).status, 0);
   fs.mkdirSync(path.join(tree, 'src'));
   assert.deepEqual(projectOf(path.join(tree, 'src')), { root: real, branch: 'fix/login' });
@@ -408,8 +408,8 @@ test('an open agent makes its project a live factory, from every account and fro
 });
 
 test('a live project joins the list once and stays, and a hidden one never comes back by itself', () => {
-  const old = process.env.OPENFACTORY_HOME;
-  process.env.OPENFACTORY_HOME = homeFor();
+  const old = process.env.DISPATCHER_HOME;
+  process.env.DISPATCHER_HOME = homeFor();
   try {
     const dir = fs.realpathSync.native(project(complete));
     const open = [{ root: path.resolve('/'), recent: false }];
@@ -417,13 +417,13 @@ test('a live project joins the list once and stays, and a hidden one never comes
     remember(dir);
     assert.deepEqual(withLive({ open: [{ root: dir, recent: true }], keep: true }).map((f) => f.folder), [dir]);
     const [f] = listed();
-    const before = fs.readdirSync(path.join(process.env.OPENFACTORY_HOME, 'factories'));
+    const before = fs.readdirSync(path.join(process.env.DISPATCHER_HOME, 'factories'));
     assert.deepEqual(hide(f), []);
     assert.deepEqual(hide(f), []);
     assert.deepEqual(withLive({ open: [{ root: dir, recent: true }], keep: true }), []);
-    assert.deepEqual(fs.readdirSync(path.join(process.env.OPENFACTORY_HOME, 'factories')), before);
+    assert.deepEqual(fs.readdirSync(path.join(process.env.DISPATCHER_HOME, 'factories')), before);
     assert.deepEqual(remember(dir).map((x) => x.folder), [dir], 'only when the person adds it again');
-  } finally { if (old === undefined) delete process.env.OPENFACTORY_HOME; else process.env.OPENFACTORY_HOME = old; }
+  } finally { if (old === undefined) delete process.env.DISPATCHER_HOME; else process.env.DISPATCHER_HOME = old; }
 });
 
 test('running factories come first, the others stand below, and the chosen one stays chosen', () => {
@@ -439,7 +439,7 @@ test('running factories come first, the others stand below, and the chosen one s
 });
 
 test('a broken limits file is said, and is not the same as none', async () => {
-  const dir = project({ '.openfactory.json': '{ "watch": { ,' });
+  const dir = project({ '.dispatcher.json': '{ "watch": { ,' });
   const s = await statusOf({ name: 'x', folder: dir }, CLI);
   assert.match(s.unread.limits, /can't be read/);
   assert.match(screen({ factories, now, at: 1, tab: 3, status: { '/one': s } }).join('\n'), /! .*can't be read/);
@@ -501,7 +501,7 @@ test('work that is not in Git is counted from the list of the team, and a line n
   assert.equal(paceOfList('', 'x', at, false).partial, true);
   for (const [started, done] of [['2026-12-18', '2026-12-18T09:00:00Z'], ['2026-12-17T23:00:00Z', '2026-12-18'], ['2026-12-18', '2026-12-18T01:00:00+09:00']]) { const q = paceOfList(line({ started, done }), 'x', at); assert.deepEqual([q.partial, q.now.hours], [false, null], done); }
   assert.deepEqual([paceOfList('', 'x', at).partial, paceOfList('', 'x', at).last], [false, null]);
-  const dir = project({ 'factory/factory.json': '{"openfactory":1,"name":"a"}', 'factory/departments/seo/finished.jsonl': list });
+  const dir = project({ 'factory/factory.json': '{"dispatcher":1,"name":"a"}', 'factory/departments/seo/finished.jsonl': list });
   const both = paces(dir, { now: at });
   assert.deepEqual(both.departments.map((d) => [d.id, d.pace.now.shipped]), [['seo', 2]]);
   assert.notEqual(both.pace?.branch, 'factory/finished.jsonl');

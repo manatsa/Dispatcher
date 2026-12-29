@@ -17,7 +17,7 @@ const roles = { lead: { file: 'factory/roles/lead.md' }, builder: { file: 'facto
 const step = (id, title, by, next, asks = []) => ({ id, title, by: [by], next: next.map((to) => ({ to })), asks });
 const flow = { id: 'feature', file: 'factory/workflows/feature.md', roles, steps: [step('build', '1. Build', 'builder', ['review']), step('review', '2. Review', 'reviewer', ['build', 'merge']), step('merge', '3. Merge', 'lead', ['end'], ['the person, when it costs money'])] };
 const did = (n, id, role, worker, more) => ({ n, step: id, role, worker, ok: true, seconds: 120, began, handover: '', ...more });
-const run = (...steps) => ({ id: 't1', task: 'Export notes', project: '/one', base: 'a'.repeat(40), branch: 'openfactory-t1', work: '/runs/t1/work', flow, steps });
+const run = (...steps) => ({ id: 't1', task: 'Export notes', project: '/one', base: 'a'.repeat(40), branch: 'dispatcher-t1', work: '/runs/t1/work', flow, steps });
 const built = did(1, 'build', 'builder', 'claude', { next: 'review', handover: 'Built it.\nNext: review' });
 
 test('a task says where it stands, every step so far, and what is ahead', () => {
@@ -36,7 +36,7 @@ test('a task says where it stands, every step so far, and what is ahead', () => 
 
 test('the step of the lead goes to an agent of the person, with the words that say it is not merged', () => {
   const line = taskLine(taskOf(run(built, did(2, 'review', 'reviewer', 'codex', { next: 'merge', handover: 'No findings.\nNext: merge' }))));
-  assert.match(line.task, /You are the lead[^]*Do only the step "3\. Merge"[^]*openfactory-t1[^]*not merged[^]*when it costs money[^]*ask me before you act[^]*No findings\./);
+  assert.match(line.task, /You are the lead[^]*Do only the step "3\. Merge"[^]*dispatcher-t1[^]*not merged[^]*when it costs money[^]*ask me before you act[^]*No findings\./);
   assert.deepEqual(line.acts.map((a) => [a.key, a.form?.first]), [['g', 'end'], ['b', 'build'], ['d', undefined]]); // on, back, and a look at the change
   // Whatever the task holds, the last word is ours.
   assert.match(taskLine(taskOf({ ...run(built, did(2, 'review', 'reviewer', 'c', { next: 'merge' })), task: 'x'.repeat(9000) })).task, /tell me in a few lines what you did\.$/);
@@ -131,8 +131,8 @@ test('one more account gets a folder of its own, joins the workers, and shows on
   const claude = path.join(bin, process.platform === 'win32' ? 'claude.exe' : 'claude');
   fs.writeFileSync(claude, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   for (const n of ['grok', 'opencode']) fs.copyFileSync(claude, path.join(bin, process.platform === 'win32' ? `${n}.exe` : n));
-  const old = { OPENFACTORY_HOME: process.env.OPENFACTORY_HOME, PATH: process.env.PATH };
-  Object.assign(process.env, { OPENFACTORY_HOME: home, PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+  const old = { DISPATCHER_HOME: process.env.DISPATCHER_HOME, PATH: process.env.PATH };
+  Object.assign(process.env, { DISPATCHER_HOME: home, PATH: `${bin}${path.delimiter}${process.env.PATH}` });
   try {
     const { accounts, newAccount, openWith } = await import('../src/accounts.mjs');
     const a = newAccount('claude-code', '../Work Account!');

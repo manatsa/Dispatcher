@@ -1,6 +1,6 @@
 # Keep a big piece of work honest
 
-Name a folder for them in `.openfactory.json`: `{ "goals": "goals" }`. A feature that takes days then gets a file there on your main branch,
+Name a folder for them in `.dispatcher.json`: `{ "goals": "goals" }`. A feature that takes days then gets a file there on your main branch,
 for example `goals/voice.json`:
 
 ```json
@@ -14,7 +14,7 @@ for example `goals/voice.json`:
 }
 ```
 
-`openfactory goals` and the screen then say what is off:
+`dispatcher goals` and the screen then say what is off:
 
 - a day without a real try, or no measure of what is live today
 - a change to the agreed plan without your yes. A yes starts with its day

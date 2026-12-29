@@ -1,5 +1,5 @@
 // A factory is the pillars set up for one kind of work: who does it, how it moves, and the rows it is held to. Software is the default.
-// Its parts are called what a room in Agently calls them. test/standard.test.mjs keeps the rows and STANDARD.md the same.
+// Its parts are called what a room in Acad calls them. test/standard.test.mjs keeps the rows and STANDARD.md the same.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { readFactory } from './factory.mjs';

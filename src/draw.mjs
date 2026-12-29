@@ -202,16 +202,17 @@ export function large(value, width, colour = 'text') {
 const LETTERS = {
   O: ['####', '#..#', '#..#', '#..#', '####'], P: ['####', '#..#', '####', '#...', '#...'], E: ['####', '#...', '###.', '#...', '####'], N: ['#..#', '##.#', '#.##', '#..#', '#..#'],
   F: ['####', '#...', '###.', '#...', '#...'], A: ['####', '#..#', '####', '#..#', '#..#'], C: ['####', '#...', '#...', '#...', '####'], T: ['###', '.#.', '.#.', '.#.', '.#.'], R: ['####', '#..#', '###.', '#.#.', '#..#'], Y: ['#.#', '#.#', '.#.', '.#.', '.#.'],
+  D: ['###.', '#..#', '#..#', '#..#', '###.'], I: ['###', '.#.', '.#.', '.#.', '###'], S: ['####', '#...', '####', '...#', '####'], H: ['#..#', '#..#', '####', '#..#', '#..#'],
 };
 /** The name in large letters. The light goes over it with `t`, from 0 to 1. */
 export function name(t = 1) {
-  const word = [...'OPENFACTORY'].map((l) => LETTERS[l]);
+  const word = [...'DISPATCHER'].map((l) => LETTERS[l]);
   const rows = Array.from({ length: 5 }, (_, y) => word.map((l) => l[y]).join('.'));
   const across = rows[0].length;
   const lit = rows.map((r) => [...r].map((c, x) => (c === '#' ? String.fromCharCode(0x100 + x) : '.')).join(''));
   return picture(lit, Object.fromEntries(Array.from({ length: across }, (_, x) => {
     const far = t * (across + 16) - x;
-    return [String.fromCharCode(0x100 + x), far < 0 ? RGB.line : far < 8 ? mix('white', 'pink', far / 8) : x < 20 ? RGB.text : RGB.pink];
+    return [String.fromCharCode(0x100 + x), far < 0 ? RGB.line : far < 8 ? mix('white', 'pink', far / 8) : x < 23 ? RGB.text : RGB.pink];
   })));
 }
 

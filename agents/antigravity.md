@@ -16,7 +16,7 @@ How Antigravity CLI does what [the standard](../STANDARD.md) asks. Checked again
 
 **Good to know**
 - Google's own plans moved here from Gemini CLI. Gemini CLI still works with a key.
-- It keeps its sign-in in the computer's keychain, so OpenFactory knows one Antigravity account for each computer so far.
+- It keeps its sign-in in the computer's keychain, so Dispatcher knows one Antigravity account for each computer so far.
 
 ## What the audit reads
 

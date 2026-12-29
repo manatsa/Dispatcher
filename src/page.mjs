@@ -42,8 +42,8 @@ export function toPage(r, h, { name, version, today = new Date() }) {
   const todo = next(r);
   const date = today.toISOString().slice(0, 10);
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${esc(name)}: OpenFactory report</title><style>${CSS}</style></head><body><main>
-<p class="soft small">OpenFactory report · ${date}</p>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${esc(name)}: Dispatcher report</title><style>${CSS}</style></head><body><main>
+<p class="soft small">Dispatcher report · ${date}</p>
 <h1>${esc(name)}</h1>
 <p>${esc(score(r))}</p>${(r.departments ?? []).map((d) => `\n<p class="soft">${esc(`${d.title}: ${score(d)}`)}</p>`).join('')}
 <div class="line" role="img" aria-label="${esc(r.rows.map((x) => `${x.id}: ${STATE[x.state]}`).join(', '))}">${r.rows.map((x) => `<div class="block ${x.state}" title="${esc(`${x.own ? "The team's own: " : ''}${x.title}: ${STATE[x.state]}`)}">${ICON[x.state]}</div>`).join('')}</div>
@@ -62,6 +62,6 @@ ${tile('Undone', h.recent.undone, `commit${h.recent.undone === 1 ? '' : 's'} tha
 </div>
 ${h.partial ? '<p class="soft small" style="margin-top:18px">This counts only part of the history, so the real numbers can be higher.</p>' : ''}
 ${h.instructions.length ? `<h2>How old the instructions are</h2><div class="card"><table><tr><th>File</th><th>Last changed</th><th>Commits since</th></tr>${h.instructions.map((f) => `<tr><td><code>${esc(f.file)}</code></td><td>${ago(f.days)}</td><td>${f.since}</td></tr>`).join('')}</table><p class="soft small" style="margin-top:12px">Many commits since the last change can mean that a file no longer says what is true.</p></div>` : ''}` : '<h2>The work</h2><div class="card"><p>Git shows no history here. The numbers start with the first commit.</p></div>'}
-<p class="soft small" style="margin-top:40px">Made by <a href="https://github.com/AgentlyLabs/openfactory">OpenFactory</a> ${esc(version)} from the files and the Git history on this computer. Nothing was sent anywhere. OpenFactory is made by <a href="https://agently.dev/?utm_source=github&amp;utm_medium=report&amp;utm_campaign=openfactory">Agently</a>.</p>
+<p class="soft small" style="margin-top:40px">Made by <a href="https://github.com/manatsa/Dispatcher">Dispatcher</a> ${esc(version)} from the files and the Git history on this computer. Nothing was sent anywhere. Dispatcher is made by <a href="https://acad.co.zw">Acad</a>.</p>
 </main></body></html>`;
 }

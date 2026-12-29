@@ -22,7 +22,7 @@ const now = Date.parse('2026-12-26T12:00:00Z');
 const at = (m) => new Date(now - m * MIN).toISOString();
 const room = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'of-quiet-')));
 const write = (file, text, when) => { fs.writeFileSync(file, text); if (when) fs.utimesSync(file, when / 1000, when / 1000); };
-const used = (dir) => { const old = process.env.OPENFACTORY_HOME; process.env.OPENFACTORY_HOME = dir; return () => { if (old === undefined) delete process.env.OPENFACTORY_HOME; else process.env.OPENFACTORY_HOME = old; fs.rmSync(dir, { recursive: true, force: true }); }; };
+const used = (dir) => { const old = process.env.DISPATCHER_HOME; process.env.DISPATCHER_HOME = dir; return () => { if (old === undefined) delete process.env.DISPATCHER_HOME; else process.env.DISPATCHER_HOME = old; fs.rmSync(dir, { recursive: true, force: true }); }; };
 
 test('the last sign is the newest write, never before the beginning, and a file that is gone is no crash', () => {
   const dir = room();
@@ -106,7 +106,7 @@ test('one list holds every agent once, and one that says nothing before its end 
 
 test('a name brings no code into the terminal, and only one that knows a notification gets it', () => {
   const evil = 'Hi\x07\x1b]9;4;1\x07\x9d\u202e there\nnew';
-  for (const [env, begins] of [[{ TERM_PROGRAM: 'iTerm.app' }, '\x07\x1b]9;OpenFactory: '], [{ TERM_PROGRAM: 'ghostty' }, '\x07\x1b]777;notify;OpenFactory;'], [{ KITTY_WINDOW_ID: '1' }, '\x07\x1b]777;notify;OpenFactory;']]) {
+  for (const [env, begins] of [[{ TERM_PROGRAM: 'iTerm.app' }, '\x07\x1b]9;Dispatcher: '], [{ TERM_PROGRAM: 'ghostty' }, '\x07\x1b]777;notify;Dispatcher;'], [{ KITTY_WINDOW_ID: '1' }, '\x07\x1b]777;notify;Dispatcher;']]) {
     const out = callOf(evil, env);
     assert.ok(out.startsWith(begins) && out.endsWith('\x07'));
     assert.doesNotMatch(out.slice(begins.length, -1), /[\x00-\x1f\x7f-\x9f\u202e]/);
@@ -117,7 +117,7 @@ test('a name brings no code into the terminal, and only one that knows a notific
 test('of two screens one tells, once, and never into a folder that is gone', () => {
   const back = used(room());
   try {
-    const dir = path.join(process.env.OPENFACTORY_HOME, 'chats', 'a'); fs.mkdirSync(dir, { recursive: true });
+    const dir = path.join(process.env.DISPATCHER_HOME, 'chats', 'a'); fs.mkdirSync(dir, { recursive: true });
     assert.deepEqual([firstToTell(dir, '1.told-quiet-5'), firstToTell(dir, '1.told-quiet-5'), firstToTell(dir, '1.told-quiet-9')], [true, false, true]);
     assert.equal(firstToTell(`${dir}b`, '1.told-done'), false);
     assert.equal(fs.existsSync(`${dir}b`), false);
@@ -130,7 +130,7 @@ test('the two settings take only what they know, and a chat that rests is not re
     set('quiet', 10); set('nudge', 'all');
     assert.deepEqual([settings().quiet, settings().nudge], [10, 'all']);
     const id = newChatIn('/p', 'Hi');
-    const dir = path.join(process.env.OPENFACTORY_HOME, 'chats', id);
+    const dir = path.join(process.env.DISPATCHER_HOME, 'chats', id);
     write(path.join(dir, '1.json'), JSON.stringify({ text: 'Hi', account: 'c', agent: 'codex', began: at(9) }));
     write(path.join(dir, '1.out'), `${JSON.stringify({ type: 'turn.completed' })}\n`, now - 8 * MIN);
     const [one] = chats();
@@ -146,7 +146,7 @@ test('the accounts that can go on stand with the most room first, without the on
 });
 
 // The real screen. An answer looks old because its files say so. Its process is as young as it is, just like after somebody moved the clock.
-const age = (id, m) => { const dir = path.join(process.env.OPENFACTORY_HOME, 'chats', id); const said0 = JSON.parse(fs.readFileSync(path.join(dir, '1.json'), 'utf8')); fs.writeFileSync(path.join(dir, '1.json'), JSON.stringify({ ...said0, began: new Date(Date.now() - m * MIN).toISOString() })); const t = Date.now() / 1000 - m * 60; for (const f of ['1.out', '1.err']) fs.utimesSync(path.join(dir, f), t, t); };
+const age = (id, m) => { const dir = path.join(process.env.DISPATCHER_HOME, 'chats', id); const said0 = JSON.parse(fs.readFileSync(path.join(dir, '1.json'), 'utf8')); fs.writeFileSync(path.join(dir, '1.json'), JSON.stringify({ ...said0, began: new Date(Date.now() - m * MIN).toISOString() })); const t = Date.now() / 1000 - m * 60; for (const f of ['1.out', '1.err']) fs.utimesSync(path.join(dir, f), t, t); };
 const bells = (s) => s.sent.split('\x07').length - 1;
 
 test('a quiet agent is said once, is looked at from the list, and another account goes on after a yes', posix, () => open({ claude: 'in', codex: 'in' }, { fresh: false }, async (s, { calls, start }) => {
@@ -280,7 +280,7 @@ test('an answer that ends well by itself is not handed over, and words come back
   await s.key(ENTER); await s.until(/Enter again stops/); await new Promise((r) => setTimeout(r, 300)); await s.key(ENTER);
   await s.until(/It is being stopped/);
   assert.doesNotMatch(s.text(), /❯ and that/);
-  write(path.join(process.env.OPENFACTORY_HOME, 'chats', id, '3.json'), JSON.stringify({ text: 'x', account: 'codex', agent: 'codex', began: at(0) }));
+  write(path.join(process.env.DISPATCHER_HOME, 'chats', id, '3.json'), JSON.stringify({ text: 'x', account: 'codex', agent: 'codex', began: at(0) }));
   await s.until(/Something else was sent in this chat meanwhile/);
   await s.until(/❯ and that▏/);
   assert.equal(calls().length, 2);
@@ -309,7 +309,7 @@ test('a process is ours by how long the computer was on, whatever the clock says
 test('an end that is written while we look is an end, and no answer that broke off', () => {
   const back = used(room()); const { kill } = process;
   try {
-    const id = newChatIn('/p', 'Hi'); const dir = path.join(process.env.OPENFACTORY_HOME, 'chats', id);
+    const id = newChatIn('/p', 'Hi'); const dir = path.join(process.env.DISPATCHER_HOME, 'chats', id);
     write(path.join(dir, '1.json'), JSON.stringify({ text: 'Hi', account: 'c', agent: 'codex', up: os.uptime(), began: new Date(Date.now() - 9000).toISOString() }));
     write(path.join(dir, '1.out'), ''); write(path.join(dir, '1.pid'), '4000000');
     process.kill = () => { write(path.join(dir, '1.out'), `${JSON.stringify({ type: 'turn.completed' })}\n`); throw Object.assign(new Error('gone'), { code: 'ESRCH' }); };
@@ -327,7 +327,7 @@ test('on Windows one is ended, gone, or could not be told, and only one that is 
   for (const silent of ['', undefined, null, 'Zugriff verweigert', '26.12.2026 12:00:00']) assert.deepEqual(ends(silent), [null, false]);
   const back = used(room());
   try {
-    const id = newChatIn('/p', 'Hi'); const dir = path.join(process.env.OPENFACTORY_HOME, 'chats', id);
+    const id = newChatIn('/p', 'Hi'); const dir = path.join(process.env.DISPATCHER_HOME, 'chats', id);
     const c = { id, turns: [turn({ n: 1, pid: 12, ...running })] };
     const after = (how) => { assert.equal(stopChat(c, () => how), how); return fs.readdirSync(dir).filter((x) => x.startsWith('1.')); };
     assert.deepEqual([after(null), after(false), after(true)], [[], ['1.gone'], ['1.gone', '1.stop']]);
@@ -340,7 +340,7 @@ test('what a stopped answer left holds every message back for 15 seconds, then n
   const leader = spawn('/bin/sh', ['-c', 'sleep 60 & exit 0'], { detached: true, stdio: 'ignore' });
   await new Promise((r) => leader.on('exit', r));
   try {
-    const id = newChatIn(os.tmpdir(), 'Hi'); const dir = path.join(process.env.OPENFACTORY_HOME, 'chats', id);
+    const id = newChatIn(os.tmpdir(), 'Hi'); const dir = path.join(process.env.DISPATCHER_HOME, 'chats', id);
     write(path.join(dir, '1.json'), JSON.stringify({ text: 'Hi', account: 'c', agent: 'codex', up: os.uptime(), began: new Date().toISOString() }));
     write(path.join(dir, '1.out'), ''); write(path.join(dir, '1.pid'), String(leader.pid)); write(path.join(dir, '1.stop'), '');
     waitIn(id, { text: 'for later', account: 'c' });
@@ -350,7 +350,7 @@ test('what a stopped answer left holds every message back for 15 seconds, then n
     assert.throws(() => sendWait(id, chatOf(id).waits[0], () => assert.fail('sent')), /just being ended/);
     assert.equal(chatOf(id).waits[0].why, undefined);
     const t = Date.now() / 1000 - 16; fs.utimesSync(path.join(dir, '1.stop'), t, t);
-    const asked = path.join(process.env.OPENFACTORY_HOME, 'asked');
+    const asked = path.join(process.env.DISPATCHER_HOME, 'asked');
     withPath({ ps: `echo x >> '${asked}'` }, () => { for (let i = 0; i < 3; i += 1) assert.equal(chatOf(id).turns[0].lingers, false); });
     assert.equal(fs.existsSync(asked), false);
     assert.equal(leaves(chatOf(id)), true);
@@ -362,7 +362,7 @@ test('what a stopped answer left holds every message back for 15 seconds, then n
 test('the screen says once that something may still run, when the next message goes', posix, () => open({ claude: 'in' }, { fresh: false }, async (s, { calls, top }) => {
   await s.until(/✻ Claude/);
   await s.type('slow'); await s.key(ENTER); await s.until(/at work/);
-  const [{ id }] = chats(); const dir = path.join(process.env.OPENFACTORY_HOME, 'chats', id);
+  const [{ id }] = chats(); const dir = path.join(process.env.DISPATCHER_HOME, 'chats', id);
   await s.key('\x18'); await s.until(/! You stopped it/);
   const leader = spawn('/bin/sh', ['-c', 'sleep 60 & exit 0'], { detached: true, stdio: 'ignore', cwd: top });
   await new Promise((r) => leader.on('exit', r));
@@ -390,7 +390,7 @@ test('one handover goes on at a time, from the list and from a chat', posix, () 
   await s.key('\x07'); await s.until(/It still runs/); await s.key(ENTER); await s.until(/Enter again stops/); await new Promise((r) => setTimeout(r, 300)); await s.key(ENTER);
   await s.until(/wait a hand over is still under way/);
   // Put in place whole: the product never replaces this file, so it may look at any moment.
-  const its = path.join(process.env.OPENFACTORY_HOME, 'chats', chats().find((c) => c.title === 'hang helper').id, '1.pid'); write(`${its}.new`, String(left.pid)); fs.renameSync(`${its}.new`, its);
+  const its = path.join(process.env.DISPATCHER_HOME, 'chats', chats().find((c) => c.title === 'hang helper').id, '1.pid'); write(`${its}.new`, String(left.pid)); fs.renameSync(`${its}.new`, its);
   await s.key('\x14'); await s.until(/Finished lately, 1/); await s.key('\x1b[B'); await s.until(/▸.*first/);
   await s.key('g');
   assert.match(s.text(), /Every agent, in your chats[^]*wait a hand over is still under way/);

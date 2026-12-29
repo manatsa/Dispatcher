@@ -79,7 +79,7 @@ function askServer(file, args, env, onlyWho = false) {
         if (got.who && (onlyWho || (got.rate && got.days))) child.kill();
       }
     });
-    say({ id: 1, method: 'initialize', params: { clientInfo: { name: 'openfactory', title: 'OpenFactory', version: '1' } } });
+    say({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dispatcher', title: 'Dispatcher', version: '1' } } });
   });
 }
 // What the agent says of whoever is signed in. `same` tells two folders of one account apart from two accounts.
@@ -284,7 +284,7 @@ export function toldBy(a, turns = [], now = Date.now()) {
 }
 export const worst = (a) => Math.max(-1, ...a.limits.filter((l) => l.main).map((l) => l.used));
 export const usable = (a) => !['out', 'gone'].includes(a.state) && worst(a) < FULL;
-/** What each account did through `openfactory run`: who is busy, and the last seven days. */
+/** What each account did through `dispatcher run`: who is busy, and the last seven days. */
 export function workOf(tasks, now = Date.now(), presets = []) {
   const by = {};
   for (const t of tasks) for (const s of t.steps) if (s.role !== 'person') {
@@ -319,7 +319,7 @@ export function newAccount(agent, name, { later = false } = {}) {
   if (why) throw new Error(why);
   const n = nameHeld(id).n + 1;
   if (!once(path.join(place(), id), `begun-${n}.json`, JSON.stringify({ agent, pid: process.pid, at: new Date().toISOString() }))) throw new Error(`A sign-in for ${id} is going on already`);
-  once(path.join(place(), id, 'home'), '.openfactory', 'The sign-in of an account you added to OpenFactory. Your agent keeps it here.\n');
+  once(path.join(place(), id, 'home'), '.dispatcher', 'The sign-in of an account you added to Dispatcher. Your agent keeps it here.\n');
   const a = { ...rowOf(signInOf(agentOf(agent), id), true), begun: n };
   if (later) return a;
   keepAccount(a);
