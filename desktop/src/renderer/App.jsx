@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
+import Dashboard from './Dashboard.jsx';
 
 const api = window.dispatcher;
 
@@ -222,6 +223,7 @@ function AccountsView() {
 }
 
 const TABS = [
+  ['dashboard', 'Dashboard', () => <Dashboard />],
   ['look', 'Look', (f) => <LookView folder={f} />],
   ['run', 'Run', (f) => <RunView folder={f} />],
   ['pace', 'Pace', (f) => <PaceView folder={f} />],
@@ -231,14 +233,14 @@ const TABS = [
 
 export default function App() {
   const [folder, setFolder] = useState(null);
-  const [tab, setTab] = useState('look');
+  const [tab, setTab] = useState('dashboard');
 
   async function pick() {
     const f = await api.pickFolder();
     if (f) setFolder(f);
   }
 
-  const needsFolder = tab !== 'accounts';
+  const needsFolder = tab !== 'accounts' && tab !== 'dashboard';
 
   return (
     <div className="app">

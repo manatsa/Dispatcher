@@ -107,3 +107,77 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .cards { display: flex; flex-direction: column; gap: 8px; }
 .card-item { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+
+/* ---- Dashboard / job board ---- */
+.board { display: flex; flex-direction: column; gap: 12px; }
+.job {
+  position: relative;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--hue, var(--skip));
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+  transition: box-shadow .25s ease, border-color .25s ease;
+}
+.job::before { /* top-edge progress shimmer, running only */
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--hue, var(--skip)), transparent);
+  background-size: 200% 100%; opacity: 0;
+}
+.job.green  { --hue: var(--pass); }
+.job.red    { --hue: var(--fail); }
+.job.amber  { --hue: var(--ask); }
+.job.blue   { --hue: #5a8dee; }
+.job.teal   { --hue: #3fb9a6; }
+.job.slate  { --hue: #7a8296; }
+.job.live::before { opacity: 1; animation: shimmer 1.8s linear infinite; }
+.job.live { animation: breathe 3.4s ease-in-out infinite; }
+.job.attn { box-shadow: 0 0 0 1px var(--hue), 0 0 18px -4px var(--hue); animation: pulse 1.8s ease-in-out infinite; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes breathe { 0%,100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 14px -6px var(--hue); } }
+@keyframes pulse { 0%,100% { box-shadow: 0 0 0 1px var(--hue), 0 0 10px -4px var(--hue); } 50% { box-shadow: 0 0 0 1px var(--hue), 0 0 22px -2px var(--hue); } }
+
+.job-head { display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: left; background: none; border: none; padding: 12px 14px; cursor: pointer; }
+.job-head:hover { background: rgba(255,255,255,.02); }
+.job .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; margin-top: 4px; background: var(--hue, var(--skip)); }
+.job.live .dot { animation: blink 1.4s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+.job-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.job-top { display: flex; align-items: center; gap: 8px; }
+.project { font-weight: 700; color: var(--text); }
+.chip { font-size: 11px; color: var(--pink); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
+.job-title { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.job-update { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.job-update.fade { animation: xfade .32s ease; }
+@keyframes xfade { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.job-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.job-side .label { font-size: 12px; color: var(--hue, var(--muted)); }
+.spark { display: inline-flex; gap: 2px; }
+.spark .tick { width: 5px; height: 12px; border-radius: 1px; background: var(--skip); }
+.spark .tick.ok { background: var(--pass); }
+.spark .tick.bad { background: var(--fail); }
+.spark .tick.run { background: var(--ask); animation: blink 1.2s ease-in-out infinite; }
+
+.balloon {
+  position: absolute; top: -8px; right: -8px; z-index: 2;
+  width: 22px; height: 22px; border-radius: 50%;
+  background: var(--ask); color: #1a1205; font-weight: 800; font-size: 14px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 10px -2px var(--ask); animation: bob .9s ease-in-out infinite;
+}
+@keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+
+.drawer { border-top: 1px solid var(--line); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.drawer-ask { background: rgba(226,162,59,.12); border: 1px solid var(--ask); border-radius: 8px; padding: 8px 10px; }
+.steps-line { display: flex; flex-wrap: wrap; gap: 6px; }
+.step-chip { font-size: 11px; border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; color: var(--muted); }
+.step-chip.ok { border-color: var(--pass); color: var(--pass); }
+.step-chip.bad { border-color: var(--fail); color: var(--fail); }
+.step-chip.run { border-color: var(--ask); color: var(--ask); }
+.log { max-height: 280px; overflow: auto; background: #0e0e12; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
+.unread { align-self: center; font-size: 12px; color: var(--ask); border-color: var(--ask); }
+
+@media (prefers-reduced-motion: reduce) {
+  .job, .job::before, .job.attn, .job.live, .job .dot, .spark .tick.run, .balloon, .job-update.fade { animation: none !important; }
+  .job.live::before { opacity: 0; }
+}
