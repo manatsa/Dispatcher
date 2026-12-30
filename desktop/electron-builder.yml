@@ -1,0 +1,33 @@
+appId: zw.co.acad.dispatcher
+productName: Dispatcher
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+# The engine: src/ with its sibling asset folders, so import.meta.url keeps resolving
+# agents/, factories/, templates/, steps/, docs/. Copied whole into resources/engine.
+extraResources:
+  - from: ../src
+    to: engine/src
+  - from: ../agents
+    to: engine/agents
+  - from: ../factories
+    to: engine/factories
+  - from: ../templates
+    to: engine/templates
+  - from: ../steps
+    to: engine/steps
+  - from: ../docs
+    to: engine/docs
+  - from: ../STANDARD.md
+    to: engine/STANDARD.md
+asarUnpack:
+  - "**/*.node"
+mac:
+  target: dmg
+  category: public.app-category.developer-tools
+  identity: null # unsigned pilot build; flip to a cert id to sign+notarize later
+win:
+  target: nsis
+# Unsigned pilot: no signing config. Managed-fleet signing is a config flip (see plan #20).

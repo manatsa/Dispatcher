@@ -1,0 +1,83 @@
+:root {
+  --bg: #17171c;
+  --panel: #1e1e25;
+  --text: #ececf1;
+  --muted: #9a9aa8;
+  --line: #2d2d38;
+  --pink: #f078be;
+  --pass: #58c18a;
+  --fail: #e5484d;
+  --ask: #e2a23b;
+  --skip: #6a6a78;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif;
+}
+
+.app { max-width: 920px; margin: 0 auto; padding: 24px; }
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.brand { color: var(--pink); font-weight: 700; font-size: 16px; }
+
+button {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 12px;
+  cursor: pointer;
+  font: inherit;
+}
+button:hover { border-color: var(--pink); }
+button:disabled { opacity: 0.5; cursor: default; }
+
+.pick { background: var(--pink); color: #17171c; border-color: var(--pink); font-weight: 600; }
+
+.folder { color: var(--muted); font-size: 12px; }
+
+.muted { color: var(--muted); }
+.empty { margin-top: 48px; text-align: center; }
+.error { color: var(--fail); }
+
+.score { margin: 8px 0 16px; font-size: 15px; }
+.all-good { color: var(--pass); }
+
+.rows { display: flex; flex-direction: column; gap: 6px; }
+
+.row { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.row-head {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 10px 12px;
+}
+.row-head:hover { border: 0; background: #23232c; }
+.mark { font-weight: 700; text-align: center; }
+.state { color: var(--muted); font-size: 12px; }
+
+.row.pass .mark { color: var(--pass); }
+.row.fail .mark { color: var(--fail); }
+.row.ask .mark { color: var(--ask); }
+.row.skip .mark { color: var(--skip); }
+
+.evidence { margin: 0; padding: 0 12px 12px 46px; color: var(--muted); font-size: 13px; }
+.evidence code { color: var(--text); }
