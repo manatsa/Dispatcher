@@ -15,7 +15,7 @@ export function taskOf(t) {
   const order = t.flow?.steps.map((s) => s.id) ?? [];
   const called = (id) => (id === 'end' ? 'the end' : plain(t.flow?.steps.find((s) => s.id === id)?.title ?? id));
   const steps = t.steps.map((s) => ({
-    title: t.flow ? called(s.step) : s.role === 'reviewer' ? 'Review' : 'Build', role: s.role, worker: s.worker, agent: s.agent ?? null, asked: s.asked ? said(s.asked) : null, reads: s.reads ?? s.role === 'reviewer', review: isReview(t, s), changed: !!s.changed, step: s.step ?? null, seconds: s.seconds ?? null, began: s.began ?? null, ok: s.ok, only: !!s.only, running: !!s.running,
+    title: t.flow ? called(s.step) : s.role === 'reviewer' ? 'Review' : 'Build', role: s.role, worker: s.worker, agent: s.agent ?? null, asked: s.asked ? said(s.asked) : null, reads: s.reads ?? s.role === 'reviewer', review: isReview(t, s), changed: !!s.changed, step: s.step ?? null, seconds: s.seconds ?? null, began: s.began ?? null, ok: s.ok, stopped: !!s.stopped, only: !!s.only, running: !!s.running,
     // Sent on or back, by an agent or by the person. A step of the person holds what they said.
     next: s.next && s.next !== s.step ? called(s.next) : null, back: !!s.next && s.next !== 'end' && order.indexOf(s.next) < order.indexOf(s.step), why: s.ok || s.running ? '' : s.why,
     said: s.role === 'person' ? said(s.answer ?? s.said) : said(s.handover).filter((l) => !/^[*_`#\s]*((next|ask):|only an answer\b)/i.test(l)), ask: s.ask ?? null,
@@ -24,7 +24,7 @@ export function taskOf(t) {
   try { if (t.flow && !last?.running) to = whereTo(t); } catch { /* a page of an older kind: its steps still show */ }
   const at = to.at ?? t.flow?.steps.find((s) => s.id === last?.step);
   const from = order.indexOf(last?.running || !last?.ok ? last?.step : to.at?.id);
-  const state = !last ? 'new' : last.running ? 'running' : !last.ok ? 'failed' : last.ask ? 'asks' : to.end ? 'end' : to.stop ? 'waits' : t.flow ? 'paused' : 'done';
+  const state = !last ? 'new' : last.running ? 'running' : !last.ok ? (last.stopped ? 'paused' : 'failed') : last.ask ? 'asks' : to.end ? 'end' : to.stop ? 'waits' : t.flow ? 'paused' : 'done';
   return {
     id: t.id, task: t.task.split('\n').map(clean).join('\n'), flow: t.flow?.id ?? null, state, since: last?.began ?? null, talks: talkable(t).map((s) => ({ n: s.n, worker: s.worker, title: t.flow ? called(s.step) : s.role === 'reviewer' ? 'Review' : 'Build', role: s.role })), branch: t.branch, work: t.work, base: t.base, steps, ask: last?.ask ?? null, stop: to.stop ?? null, stuck: !!to.stuck, why: state === 'failed' ? last.why : '', person: last?.role === 'person', reads: last?.reads ?? last?.role === 'reviewer', verdict: last?.verdict ?? null, worker: last?.worker ?? null,
     at: at ? { id: at.id, title: plain(at.title), full: at.title, by: at.by, asks: at.asks, next: at.next.map((n) => n.to), page: t.flow.file, roles: at.by.map((r) => t.flow.roles[r]?.file).filter(Boolean), own: at.by.length === 1 && !!(t.flow.roles[at.by[0]]?.edits || t.flow.roles[at.by[0]]?.reviews) } : null,

@@ -45,10 +45,6 @@ function killRun(id) {
   runs.delete(id);
 }
 function killAllRuns() { for (const id of [...runs.keys()]) killRun(id); }
-// Managed workers are spawned detached by the engine, not tracked in `runs`, and their wall-clock cap
-// lives in this process. On quit/close, SIGTERM them synchronously (the engine module is already
-// cached by the time any has started) so none outlives the app with its deadline gone.
-function stopManagedWorkers() { const o = mod.get('orchestrate.mjs'); if (o) try { o.stopWorkers(); } catch { /* */ } }
 
 // The background driver: every few seconds, advance each self-driving (managed) job that nothing
 // is holding. drive() owns the job while it runs and stops at a block, so this never double-drives.
@@ -61,7 +57,7 @@ async function driveTick() {
   if (orch.latched()) { try { orch.stopWorkers(); } catch { /* */ } return; } // kill switch: dispatch nothing, and re-sweep any worker that slipped in during the latch race
   for (const c of cards) {
     if (!c.managed || driving.has(c.id)) continue;
-    if (c.driving || ['waits', 'paused', 'failed', 'end'].includes(c.state)) continue;
+    if (c.driving || c.blocked) continue; // the board decides what is blocked, so a revived/resumed job is driven again
     driving.add(c.id);
     Promise.resolve().then(() => orch.drive(c.id)).catch(() => {}).finally(() => driving.delete(c.id));
   }
@@ -107,7 +103,7 @@ function createWindow() {
     });
   }
 
-  win.on('closed', () => { killAllRuns(); stopManagedWorkers(); });
+  win.on('closed', killAllRuns); // closing the window does not quit the app on macOS, and the driver keeps running, so managed workers must NOT be stopped here — only interactive sessions
   mainWindow = win;
   return win;
 }
@@ -289,5 +285,18 @@ app.whenReady().then(() => {
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
-app.on('will-quit', () => { clearInterval(driveTimer); stopManagedWorkers(); });
+// Managed workers run detached and their wall-clock cap lives in this process, so a worker must not
+// outlive the app. On quit, SIGTERM them and HOLD the quit until they have gone (stopRun's own
+// SIGTERM→SIGKILL escalation only fires while this process stays alive), up to a bounded wait.
+let quitting = false;
+app.on('before-quit', (e) => {
+  clearInterval(driveTimer);
+  const o = mod.get('orchestrate.mjs'); // already loaded if any managed worker ever started
+  if (!o || quitting) return;
+  let live = 0; try { o.stopWorkers(); live = o.survivors().length; } catch { return; }
+  if (!live) return;
+  e.preventDefault(); quitting = true;
+  const deadline = Date.now() + 4000;
+  const t = setInterval(() => { let n = 1; try { o.stopWorkers(); n = o.survivors().length; } catch { n = 0; } if (n === 0 || Date.now() > deadline) { clearInterval(t); app.quit(); } }, 300);
+});
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

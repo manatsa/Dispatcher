@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, pickerFor, manageOf, resolve, control } from '../src/orchestrate.mjs';
+import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise } from '../src/orchestrate.mjs';
 import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
 import { load } from '../src/run.mjs';
@@ -50,8 +50,8 @@ test('a failed step leaves a card the driver skips, so it is not re-run', async 
   const r = await drive(id);
   assert.ok(r.failed, `expected a failed step: ${JSON.stringify(r)}`);
   const card = cards().find((c) => c.id === id);
-  // The background driver skips exactly these states; a failed job must land in one of them.
-  assert.ok(['waits', 'paused', 'failed', 'end'].includes(card.state), `a failed job is state "${card.state}", which the driver would re-run`);
+  assert.equal(card.state, 'failed', 'a worker that exits non-zero is a genuine failure, not a stop');
+  assert.ok(card.blocked, 'the background driver must leave a genuinely failed job alone');
 });
 
 const until = async (ok, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (ok()) return true; await new Promise((r) => setTimeout(r, 40)); } return false; };
@@ -70,6 +70,41 @@ test('the kill switch stops a running worker, and nothing survives it', async ()
   assert.ok(!last.running && !last.ok, `the killed step should be stopped and not ok, got ${JSON.stringify({ running: last.running, ok: last.ok, why: last.why })}`);
   assert.match(last.why, /SIGTERM|SIGKILL|stopped/, `unexpected stop reason: ${last.why}`);
   clearStop();
+});
+
+test('resuming after the kill switch lets the job drive again (not left dead as failed)', async () => {
+  const { dir } = rig(BLOCK, REVIEW);
+  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  const p1 = drive(id);
+  assert.ok(await until(() => { try { return load(id).steps.some((s) => s.running && s.pid); } catch { return false; } }), 'no worker started');
+  const n1 = load(id).steps.length;
+  latch('test'); await p1;
+  assert.ok(await until(() => survivors().length === 0), 'a worker survived the kill switch');
+  let card = cards().find((c) => c.id === id);
+  assert.equal(card.state, 'paused', `a killed step must be paused (retryable), not failed: was ${card.state}`);
+  assert.ok(card.blocked, 'while latched the job must stay blocked');
+  clearStop();
+  card = cards().find((c) => c.id === id);
+  assert.ok(!card.blocked, 'after Resume the job must be drivable again — this is the bug the driver had');
+  const p2 = drive(id);
+  assert.ok(await until(() => load(id).steps.length > n1 && load(id).steps.at(-1).running), 'Resume did not drive the job again');
+  latch('cleanup'); await p2; await until(() => survivors().length === 0); clearStop();
+});
+
+test('reviving a stopped job lets it drive again', async () => {
+  const { dir } = rig(BLOCK, REVIEW);
+  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  const p1 = drive(id);
+  assert.ok(await until(() => { try { return load(id).steps.some((s) => s.running && s.pid); } catch { return false; } }), 'no worker started');
+  const n1 = load(id).steps.length;
+  killJob(id); await p1;
+  assert.ok(await until(() => survivors().length === 0), 'the worker survived killJob');
+  assert.ok(cards().find((c) => c.id === id).blocked, 'a stopped job must be blocked until revived');
+  reviveJob(id);
+  assert.ok(!cards().find((c) => c.id === id).blocked, 'after Revive the job must be drivable again');
+  const p2 = drive(id);
+  assert.ok(await until(() => load(id).steps.length > n1 && load(id).steps.at(-1).running), 'Revive did not drive the job again');
+  killJob(id); await p2; await until(() => survivors().length === 0);
 });
 
 test('stopping one job kills its worker and leaves others alone', async () => {
@@ -165,6 +200,26 @@ test('a present but unreadable overlay blocks the job instead of running it unbo
   fs.writeFileSync(path.join(process.env.DISPATCHER_HOME, 'runs', id, 'manage.json'), '{ this is not json');
   assert.equal(manageOf(id), null, 'the corrupt overlay should not parse');
   assert.ok(blockReason(id, load(id)), 'a job with an unreadable overlay must be blocked, not unbounded');
+});
+
+test('a grant is bound to its worker: one agent\'s yes does not license another', () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'g', { workflow: 'page', does: { writer: 'w', editor: 'w2' }, goal: 'x', guard: { ask: ['spend'] } });
+  const rA = raise(id, { kind: 'permission', worker: 'A', classes: ['spend'], text: 'x', options: ['grant', 'deny'] });
+  resolve(id, rA.reqId, 'grant', rA.revision);
+  assert.equal(guardCheck(id, { name: 'A', can: ['spend'] }), null, 'A was granted spend and should proceed');
+  assert.equal(guardCheck(id, { name: 'B', can: ['spend'] }), 'waiting on you', "A's grant must not license B");
+});
+
+test('reviving a job supersedes an earlier denial, so it asks again instead of re-stopping', () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'd', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', guard: { ask: ['spend'] } });
+  assert.equal(guardCheck(id, { name: 'w', can: ['spend'] }), 'waiting on you', 'first encounter should ask');
+  const req = requests(id).find((q) => q.kind === 'permission');
+  resolve(id, req.reqId, 'deny', req.revision);
+  assert.equal(guardCheck(id, { name: 'w', can: ['spend'] }), 'stopped', 'a denial stops the job');
+  reviveJob(id);
+  assert.equal(guardCheck(id, { name: 'w', can: ['spend'] }), 'waiting on you', 'after revive the old denial is superseded and it asks again');
 });
 
 test('a missing worker becomes an attention card, not a silent retry loop', async () => {

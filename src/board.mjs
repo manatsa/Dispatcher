@@ -5,7 +5,7 @@ import path from 'node:path';
 import { home, load, alive, chunk } from './run.mjs';
 import { taskOf, WORDS as LABEL } from './tasks.mjs';
 import { clean, cleanLines } from './keys.mjs';
-import { isManaged, manageOf, control, requests, ownerOf, latched } from './orchestrate.mjs';
+import { isManaged, manageOf, control, requests, ownerOf, latched, blockReason } from './orchestrate.mjs';
 
 // One word per state, and the colour family a card wears. Kept here, not in the engine's core,
 // because how a thing looks is the screen's business.
@@ -33,7 +33,8 @@ function card(t) {
   const c = drivable ? control(o.id) : {};
   const owner = drivable ? ownerOf(o.id) : null;
   const driving = !!owner && alive(owner.pid) && Date.now() < (owner.lease ?? 0);
-  if (drivable && o.state !== 'failed') {
+  if (managed && m === null) { state = 'failed'; label = 'Overlay unreadable'; color = 'red'; update = 'The job overlay cannot be read, so the job is held.'; attention = true; }
+  else if (drivable && o.state !== 'failed') {
     if (latched()) { state = 'paused'; label = 'Held by the kill switch'; color = 'blue'; update = 'All jobs are stopped. Resume to go on.'; }
     else if (c.stop) { state = 'paused'; label = 'Stopped'; color = 'slate'; update = 'Stopped. Revive to go on.'; }
     else if (reqs.length) { state = 'waits'; label = reqs[0].kind === 'permission' ? 'Wants permission' : reqs[0].kind === 'signoff' ? 'Wants your sign-off' : 'Has a question for you'; color = 'amber'; attention = true; update = reqs[0].text; }
@@ -65,6 +66,9 @@ function card(t) {
     driving,
     agents: members, // the distinct workers on this job
     group: members.length >= 2, // 2+ agents collaborating on one task: a group card
+    // Whether the background driver should leave this job alone. A stopped/killed step is state
+    // 'paused' (retryable), so once the stop is lifted this goes false and the driver drives it again.
+    blocked: drivable ? (!!blockReason(o.id, o) || o.state === 'failed' || o.state === 'end' || o.state === 'waits') : true,
     goal: m?.goal ? h(m.goal).slice(0, 300) : null,
     revision: m?.revision ?? 0,
     requests: reqs,

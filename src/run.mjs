@@ -360,10 +360,13 @@ export async function step(run, worker, role, { mode = role, text = prompt(run, 
   const handover = cleanClip(fs.existsSync(at('md')) ? fs.readFileSync(at('md'), 'utf8') : '', 12000);
   const judged = judge?.(handover, { changed: !same });
   const verdict = !judge && role === 'reviewer' ? /^verdict: (ready|not ready)\.?$/i.exec(lastLine(handover))?.[1].toLowerCase() : undefined;
-  const why = r.why === 'time' ? `stopped after ${minutes} minutes` : r.why === 'you' ? 'was stopped by you' : r.error ? r.error.message : r.code !== 0 ? `ended with code ${r.code ?? r.signal}${heard?.error ? `: ${line(heard.error)}` : ''}` : heard?.error ? `ended with an error: ${line(heard.error)}` : heard && !heard.done ? 'ended before it was done' : other ? 'answered in another session, so it does not remember this task'
+  // A step the person or the kill switch stopped (SIGTERM/SIGKILL to the worker, or a signal to us),
+  // as opposed to one that failed on its own: retryable once the stop is lifted, not a dead end.
+  const stopped = r.why === 'you' || (r.why === '' && (r.signal === 'SIGTERM' || r.signal === 'SIGKILL') && (r.code === null || r.code === undefined));
+  const why = r.why === 'time' ? `stopped after ${minutes} minutes` : r.why === 'you' ? 'was stopped by you' : stopped ? 'was stopped' : r.error ? r.error.message : r.code !== 0 ? `ended with code ${r.code ?? r.signal}${heard?.error ? `: ${line(heard.error)}` : ''}` : heard?.error ? `ended with an error: ${line(heard.error)}` : heard && !heard.done ? 'ended before it was done' : other ? 'answered in another session, so it does not remember this task'
     : mode === 'reviewer' && !same ? (before && after ? 'the reviewer changed files, so this review does not count' : 'Git could not compare the files, so this review does not count')
       : !handover ? 'said nothing at the end' : judge ? judged.why ?? '' : role === 'reviewer' && !verdict ? 'the review ended without a verdict' : '';
-  const done = { n, worker: worker.name, role, agent: worker.agent, ...(heard?.session && worker.run.resume && !other ? { session: heard.session } : {}), ...more, ok: !why, why, verdict, ...(why ? {} : judged), changed: !same, seconds: Math.round((Date.now() - began) / 1000), began: new Date(began).toISOString(), handover };
+  const done = { n, worker: worker.name, role, agent: worker.agent, ...(heard?.session && worker.run.resume && !other ? { session: heard.session } : {}), ...more, ok: !why, why, ...(stopped ? { stopped: true } : {}), verdict, ...(why ? {} : judged), changed: !same, seconds: Math.round((Date.now() - began) / 1000), began: new Date(began).toISOString(), handover };
   put(at('json'), JSON.stringify(done, null, 2));
   return { ...done, log: at('log'), lastWords: end(at('log'), 4000).split('\n').slice(-3).join('\n').slice(-600), branch: git(run.work, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim() || out(run.work, 'rev-parse', 'HEAD'), loose: git(run.work, ['status', '--porcelain']).stdout.trim() !== '' };
 }

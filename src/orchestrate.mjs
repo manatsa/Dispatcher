@@ -166,7 +166,7 @@ const setControl = (id, patch) => writeAtomic(ctrlFile(id), { ...control(id), ..
 export const pauseJob = (id) => setControl(id, { paused: true });
 export const resumeJob = (id) => setControl(id, { paused: false });
 export const killJob = (id) => { setControl(id, { stop: true }); return stopWorkers(id); };
-export const reviveJob = (id) => setControl(id, { stop: false, paused: false });
+export const reviveJob = (id) => setControl(id, { stop: false, paused: false, revivedAt: new Date().toISOString() }); // revivedAt supersedes any permission denied before now, so a revived job asks again instead of re-stopping
 
 // ---- requests: a question, a permission, a sign-off — each bound to the job revision it was raised at ----
 const reqFile = (id, reqId) => dir('runs', id, `req-${reqId}.json`);
@@ -177,11 +177,11 @@ export function requests(id, { all = false } = {}) {
     .filter((r) => all || !r.resolvedAt).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
 }
 // Raise a request, unless an identical one of the same kind and step is already open (no duplicate balloons).
-export function raise(id, { kind, step = null, text, options = null, classes = null }) {
+export function raise(id, { kind, step = null, text, options = null, classes = null, worker = null }) {
   const open = requests(id).find((r) => r.kind === kind && r.step === step);
   if (open) return open;
   const reqId = `${Date.now().toString(36)}-${crypto.randomBytes(5).toString('hex')}`;
-  const req = { reqId, kind, step, text, options, classes, createdAt: new Date().toISOString(), revision: manageOf(id)?.revision ?? 0 };
+  const req = { reqId, kind, step, text, options, classes, worker, createdAt: new Date().toISOString(), revision: manageOf(id)?.revision ?? 0 };
   writeAtomic(reqFile(id, reqId), req);
   return req;
 }
@@ -238,16 +238,23 @@ export function guardCheck(id, worker) {
   const mayDo = (c) => !can || can.has(c);
   const refuse = (guard.deny ?? []).filter((c) => mayDo(c) && !enforce.has(c));
   if (refuse.length) {
-    raise(id, { kind: 'stuck', text: `"${worker.name}" can't be kept from: ${refuse.join(', ')}. Pick a worker that can, or drop these from the guardrails.` });
+    // The worker can't be kept from a forbidden class, and no grant may license one, so running it is
+    // not safe. Stop the job (a clean, visible state) rather than spin on a stuck card with no exit;
+    // the person changes the worker or the guardrails, then revives.
+    raise(id, { kind: 'stuck', text: `"${worker.name}" can't be kept from: ${refuse.join(', ')}. Pick a worker that can, or drop these from the guardrails, then revive.` });
+    setControl(id, { stop: true });
     return 'refused';
   }
   const rev = manageOf(id)?.revision ?? 0; // an answer counts only at the revision it was given at, so changing the guardrails re-asks
-  const perms = requests(id, { all: true }).filter((r) => r.kind === 'permission' && r.revision === rev);
-  const granted = new Set(perms.filter((r) => /^(grant|allow|yes)/i.test(r.decision ?? '')).flatMap((r) => r.classes ?? []));
+  const grantRe = /^(grant|allow|yes)/i;
+  const revivedAt = control(id).revivedAt; // a denial from before the last revive is superseded: ask again
+  const perms = requests(id, { all: true }).filter((r) => r.kind === 'permission' && r.revision === rev && r.worker === worker.name); // a grant/denial is bound to the one worker it was about, so one agent's yes never licenses another
+  const granted = new Set(perms.filter((r) => grantRe.test(r.decision ?? '')).flatMap((r) => r.classes ?? []));
   const ask = (guard.ask ?? []).filter((c) => mayDo(c) && !enforce.has(c) && !granted.has(c));
   if (ask.length) {
-    if (perms.some((r) => r.decision && !/^(grant|allow|yes)/i.test(r.decision) && (r.classes ?? []).some((c) => ask.includes(c)))) { setControl(id, { stop: true }); return 'stopped'; } // a person said no: stop the job so the board shows it and the driver does not re-drive it
-    raise(id, { kind: 'permission', step: null, text: `Let "${worker.name}" ${ask.join(', ')}?`, options: ['grant', 'deny'], classes: ask });
+    const denied = perms.some((r) => r.decision && !grantRe.test(r.decision) && (r.classes ?? []).some((c) => ask.includes(c)) && (!revivedAt || (r.resolvedAt ?? '') > revivedAt));
+    if (denied) { setControl(id, { stop: true }); return 'stopped'; } // a person said no: stop the job so the board shows it and the driver does not re-drive it
+    raise(id, { kind: 'permission', step: null, worker: worker.name, text: `Let "${worker.name}" ${ask.join(', ')}?`, options: ['grant', 'deny'], classes: ask });
     return 'waiting on you';
   }
   return null;
