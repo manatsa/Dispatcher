@@ -10,6 +10,40 @@ const NAMED = new RegExp(String.raw`(\b(?:Bearer|Basic)\s+|--?[\w-]{0,200}(?:key
 // and all). clean() adds control-char stripping on top, which suits plain audit text but destroys
 // a live terminal stream, so a PTY stream hides with this instead.
 export const hide = (text) => text.replace(new RegExp(KEY, 'g'), '[key hidden]').replace(new RegExp(ADDRESS, 'g'), '$1[hidden]@').replace(NAMED, '$1[hidden]');
+
+// Boundary-safe streaming redaction. The recognised secrets have no upper bound but never
+// cross a newline, and a value runs until whitespace/quote/comma, so this holds back the
+// still-growing tail of the buffer (the part a later chunk could extend into a key) and only
+// `hide`s and releases what is already delimited. On a pathological delimiter-free run past
+// `cap` it suppresses rather than leak. Use this for any stream (a PTY, a tailed log) before
+// it leaves the process; `hide`/`clean` are for a whole string you already hold.
+export function redactor(cap = 1 << 16) {
+  let buf = '';
+  let hush = false; // inside an oversized delimiter-free run being suppressed
+  const tail = /[^\s"',]*$/; // the trailing token that a later chunk could still grow
+  const delim = /[\s"',]/;
+  return {
+    push(chunk) {
+      let out = '';
+      if (hush) { // drop the rest of the suppressed run until a delimiter ends it
+        const m = delim.exec(chunk);
+        if (!m) return '';
+        chunk = chunk.slice(m.index);
+        hush = false;
+      }
+      buf += chunk;
+      const nl = buf.lastIndexOf('\n');
+      if (nl >= 0) { out += hide(buf.slice(0, nl + 1)); buf = buf.slice(nl + 1); } // a secret never crosses a newline
+      if (buf.length > cap) { // one very long line with no newline: release all but the growing tail
+        const keep = tail.exec(buf)[0];
+        if (keep.length > cap) { out += hide(buf.slice(0, buf.length - keep.length)) + '[hidden]'; buf = ''; hush = true; } // delimiter-free and huge: suppress through its end
+        else { out += hide(buf.slice(0, buf.length - keep.length)); buf = keep; }
+      }
+      return out;
+    },
+    flush() { const out = hush ? '' : hide(buf); buf = ''; hush = false; return out; },
+  };
+}
 // Everything printed passes here: no key, no password in an address, no terminal codes, one line per value.
 export function clean(value) {
   if (typeof value === 'string') return hide(value).replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ');

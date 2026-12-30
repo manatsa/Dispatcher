@@ -3,7 +3,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join, resolve, sep } from 'node:path';
 import fs from 'node:fs';
 import pty from 'node-pty';
-import { asFolder, sanitizer } from './lib.mjs';
+import { asFolder } from './lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -175,7 +175,7 @@ app.whenReady().then(() => {
     if (typeof agentId !== 'string') throw new Error('agentId must be a string');
     const { AGENTS } = await engine('agents.mjs');
     const { whereIs, apart } = await engine('run.mjs');
-    const { hide } = await engine('keys.mjs');
+    const { redactor } = await engine('keys.mjs');
     const agent = AGENTS.find((a) => a.id === agentId);
     if (!agent) throw new Error('unknown agent');
     const command = whereIs(agent, f);
@@ -183,7 +183,7 @@ app.whenReady().then(() => {
     const env = apart(process.env);
     const proc = pty.spawn(command, [], { name: 'xterm-256color', cols: 100, rows: 30, cwd: f, env });
     const id = nextRun++;
-    const san = sanitizer(hide);
+    const san = redactor();
     runs.set(id, { proc, san });
     proc.onData((d) => { const out = san.push(d); if (out && mainWindow) mainWindow.webContents.send('run-data', { id, text: out }); });
     proc.onExit(({ exitCode }) => {
