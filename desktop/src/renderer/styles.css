@@ -113,7 +113,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 .job {
   position: relative;
   border: 1px solid var(--line);
-  border-left: 3px solid var(--hue, var(--skip));
   border-radius: 10px;
   background: var(--panel);
   overflow: hidden;
