@@ -203,7 +203,7 @@ What the software factory starts with. You can [change them, or write your own](
 **Model agnostic and CLI agnostic.** If your agent can read files and run commands, it works: the setup is plain files in your repo, and they stay when you switch.
 
 <!-- agents -->
-[Claude Code](agents/claude-code.md) · [Codex](agents/codex.md) · [Antigravity CLI](agents/antigravity.md) · [Gemini CLI](agents/gemini-cli.md) · [Grok Build](agents/grok-build.md) · [OpenCode](agents/opencode.md) · [add yours](CONTRIBUTING.md#add-an-agent)
+[Claude Code](agents/claude-code.md) · [Codex](agents/codex.md) · [Antigravity CLI](agents/antigravity.md) · [Gemini CLI](agents/gemini-cli.md) · [Grok Build](agents/grok-build.md) · [OpenCode](agents/opencode.md) · [Kilo Code](agents/kilo.md) · [add yours](CONTRIBUTING.md#add-an-agent)
 <!-- /agents -->
 
 Tested with Claude Code and Codex. Tried another one? [Tell us how it went](https://github.com/manatsa/Dispatcher/issues).
