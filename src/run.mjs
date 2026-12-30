@@ -360,9 +360,11 @@ export async function step(run, worker, role, { mode = role, text = prompt(run, 
   const handover = cleanClip(fs.existsSync(at('md')) ? fs.readFileSync(at('md'), 'utf8') : '', 12000);
   const judged = judge?.(handover, { changed: !same });
   const verdict = !judge && role === 'reviewer' ? /^verdict: (ready|not ready)\.?$/i.exec(lastLine(handover))?.[1].toLowerCase() : undefined;
-  // A step the person or the kill switch stopped (SIGTERM/SIGKILL to the worker, or a signal to us),
-  // as opposed to one that failed on its own: retryable once the stop is lifted, not a dead end.
-  const stopped = r.why === 'you' || (r.why === '' && (r.signal === 'SIGTERM' || r.signal === 'SIGKILL') && (r.code === null || r.code === undefined));
+  // A step the person or the kill switch stopped, as opposed to one that failed on its own:
+  // retryable once the stop is lifted, not a dead end. We record the INTENT to stop (an `<n>.stop`
+  // marker the stopper writes, or a signal we caught), never the exit signal — a worker that traps
+  // SIGTERM and exits non-zero, or one the OS SIGKILLs, must not be mistaken for a deliberate stop.
+  const stopped = r.why === 'you' || fs.existsSync(at('stop'));
   const why = r.why === 'time' ? `stopped after ${minutes} minutes` : r.why === 'you' ? 'was stopped by you' : stopped ? 'was stopped' : r.error ? r.error.message : r.code !== 0 ? `ended with code ${r.code ?? r.signal}${heard?.error ? `: ${line(heard.error)}` : ''}` : heard?.error ? `ended with an error: ${line(heard.error)}` : heard && !heard.done ? 'ended before it was done' : other ? 'answered in another session, so it does not remember this task'
     : mode === 'reviewer' && !same ? (before && after ? 'the reviewer changed files, so this review does not count' : 'Git could not compare the files, so this review does not count')
       : !handover ? 'said nothing at the end' : judge ? judged.why ?? '' : role === 'reviewer' && !verdict ? 'the review ended without a verdict' : '';

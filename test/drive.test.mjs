@@ -135,22 +135,22 @@ test('a managed job is never unlimited: it gets a finite default budget, overrid
   assert.ok(manageOf(c.id).budget.minutes > 0, 'the default minutes should remain when only steps are set');
 });
 
-test('a denied class the worker cannot be kept from refuses the job, even unasked', async () => {
+test('a "never allow" guardrail no worker can enforce is refused at creation, not stuck from birth', () => {
   const { dir } = rig(WRITE, REVIEW);
-  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', guard: { deny: ['push'] } });
-  const base = pickerFor(load(id))('writer'); // a runnable worker with no declared enforcement
-  const r = await drive(id, { pick: () => base });
-  assert.equal(r.paused, 'refused', `a worker that cannot be kept from a denied class should be refused: ${JSON.stringify(r)}`);
-  assert.equal(load(id).steps.filter((s) => s.role !== 'person').length, 0, 'a refused job must take no step');
-  assert.ok(requests(id).some((q) => q.kind === 'stuck'), 'the refusal was not surfaced to the person');
+  // No real worker declares an enforcement adapter yet, so a deny guardrail is impossible to honour.
+  assert.throws(() => startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', guard: { deny: ['push'] } }), /kept from: push/);
+  assert.equal(cards().length, 0, 'an impossible job must not be created');
 });
 
-test('a worker that can be kept from the denied class is allowed to run', async () => {
+test('guardCheck still refuses a per-worker gap (the group case, for when adapters exist)', () => {
   const { dir } = rig(WRITE, REVIEW);
-  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', guard: { deny: ['push'] } });
-  const base = pickerFor(load(id))('writer');
-  const r = await drive(id, { pick: () => ({ ...base, enforce: ['push'] }) });
-  assert.ok(/Publish/.test(r.stop ?? ''), `an enforceable worker should run to the person gate: ${JSON.stringify(r)}`);
+  // Build a job with no deny guardrail (so it is creatable), then exercise guardCheck directly with a
+  // guard and a worker that cannot be kept from the denied class — the path a mixed group would hit.
+  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  fs.writeFileSync(path.join(process.env.DISPATCHER_HOME, 'runs', id, 'manage.json'), JSON.stringify({ ...manageOf(id), guard: { deny: ['push'] } }));
+  assert.equal(guardCheck(id, { name: 'B', can: ['push'] }), 'refused', 'a worker that cannot be kept from a denied class must be refused');
+  assert.ok(requests(id).some((q) => q.kind === 'stuck'), 'the refusal must be surfaced as a stuck request');
+  assert.equal(guardCheck(id, { name: 'A', enforce: ['push'], can: ['push'] }), null, 'a worker that can be kept from it proceeds');
 });
 
 test('an ask class raises one permission, and a grant lets the job go on', async () => {

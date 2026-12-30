@@ -18,30 +18,34 @@ function card(t) {
   let update = o.state === 'running' && now ? `${now.title}: ${now.worker} is on it`
     : o.state === 'failed' ? `Stopped: ${o.why}`
       : o.ask ? o.ask : o.stop ? o.stop : (LABEL[o.state] ?? o.state);
-  let state = o.state;
-  let label = LABEL[o.state] ?? o.state;
-  let color = COLOR[o.state] ?? 'slate';
-  let attention = ['asks', 'waits', 'failed'].includes(o.state);
-
-  // The orchestration overlay: a managed job may be driving, paused, stopped, or waiting on a
-  // request. It only adds to what the step records already say; it never contradicts a failure.
   const managed = isManaged(o.id);
   const members = t.does ? [...new Set(Object.values(t.does).filter(Boolean))] : []; // the agents the job collaborates with, from the team it started with
   const drivable = managed || !!t.flow; // a workflow job can self-drive; a plain build/review cannot
+  // A managed job whose last step was stopped by a person or the kill switch (not a genuine failure)
+  // is retryable, so for the card it reads as paused, not failed. The CLI keeps the real 'failed'.
+  const lastStopped = !!o.steps.at(-1)?.stopped;
+  const base = drivable && o.state === 'failed' && lastStopped ? 'paused' : o.state;
+  let state = base;
+  let label = LABEL[base] ?? base;
+  let color = COLOR[base] ?? 'slate';
+  let attention = ['asks', 'waits', 'failed'].includes(base);
+
+  // The orchestration overlay: a managed job may be driving, paused, stopped, or waiting on a
+  // request. It only adds to what the step records already say; it never contradicts a failure.
   const m = managed ? manageOf(o.id) : null;
   const reqs = drivable ? requests(o.id).map((r) => ({ reqId: r.reqId, kind: r.kind, text: h(r.text).slice(0, 300), options: r.options, revision: r.revision })) : [];
   const c = drivable ? control(o.id) : {};
   const owner = drivable ? ownerOf(o.id) : null;
   const driving = !!owner && alive(owner.pid) && Date.now() < (owner.lease ?? 0);
   if (managed && m === null) { state = 'failed'; label = 'Overlay unreadable'; color = 'red'; update = 'The job overlay cannot be read, so the job is held.'; attention = true; }
-  else if (drivable && o.state !== 'failed') {
+  else if (drivable && base !== 'failed') {
     if (latched()) { state = 'paused'; label = 'Held by the kill switch'; color = 'blue'; update = 'All jobs are stopped. Resume to go on.'; }
     else if (c.stop) { state = 'paused'; label = 'Stopped'; color = 'slate'; update = 'Stopped. Revive to go on.'; }
     else if (reqs.length) { state = 'waits'; label = reqs[0].kind === 'permission' ? 'Wants permission' : reqs[0].kind === 'signoff' ? 'Wants your sign-off' : 'Has a question for you'; color = 'amber'; attention = true; update = reqs[0].text; }
     else if (c.paused) { state = 'paused'; label = 'Paused'; color = 'blue'; update = 'Paused. Resume to go on.'; }
-    else if (o.state === 'end') { state = 'end'; label = m?.goal ? 'Goal reached — your sign-off' : 'Done'; color = 'teal'; attention = !!m?.goal; }
+    else if (base === 'end') { state = 'end'; label = m?.goal ? 'Goal reached — your sign-off' : 'Done'; color = 'teal'; attention = !!m?.goal; }
     else if (driving) { label = 'Driving itself'; color = 'green'; }
-    else if (['new', 'paused', 'done'].includes(o.state)) { label = 'Queued'; color = 'slate'; update = m?.goal ? `Goal: ${h(m.goal).slice(0, 160)}` : update; }
+    else if (['new', 'paused', 'done'].includes(base)) { label = 'Queued'; color = 'slate'; update = m?.goal ? `Goal: ${h(m.goal).slice(0, 160)}` : update; }
   }
 
   return {
@@ -68,7 +72,7 @@ function card(t) {
     group: members.length >= 2, // 2+ agents collaborating on one task: a group card
     // Whether the background driver should leave this job alone. A stopped/killed step is state
     // 'paused' (retryable), so once the stop is lifted this goes false and the driver drives it again.
-    blocked: drivable ? (!!blockReason(o.id, o) || o.state === 'failed' || o.state === 'end' || o.state === 'waits') : true,
+    blocked: drivable ? (!!blockReason(o.id, o) || ['failed', 'end', 'waits', 'asks'].includes(state)) : true,
     goal: m?.goal ? h(m.goal).slice(0, 300) : null,
     revision: m?.revision ?? 0,
     requests: reqs,

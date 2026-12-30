@@ -123,7 +123,7 @@ const runnersOf = (id) => {
     let wpid; try { wpid = Number(fs.readFileSync(path.join(at, `${s.n}.pid`), 'utf8')); } catch { continue; }
     if (!wpid) continue;
     const group = process.platform === 'win32' ? wpid : -wpid; // the worker's whole process group
-    if (lives(group, { began: begun.began, up: begun.up, slack: 300_000 })) out.push({ id, wpid, began: begun.began, up: begun.up, group });
+    if (lives(group, { began: begun.began, up: begun.up, slack: 300_000 })) out.push({ id, n: s.n, wpid, began: begun.began, up: begun.up, group });
   }
   return out;
 };
@@ -131,7 +131,11 @@ const runnersOf = (id) => {
 // process group, so a test run or a server it started goes with it; it escalates to SIGKILL on its own.
 export function stopWorkers(only = null) {
   const hit = [];
-  for (const id of only ? [only] : managedIds()) for (const r of runnersOf(id)) { stopRun(r.wpid, { group: true, began: r.began, up: r.up }); hit.push(id); } // pass the start facts so a reused pid is not killed (matters on Windows, where the group kill has no age guard)
+  for (const id of only ? [only] : managedIds()) for (const r of runnersOf(id)) {
+    writeAtomic(dir('runs', id, `${r.n}.stop`), { at: new Date().toISOString(), ...me() }); // record the INTENT to stop before signalling, so step() knows this was deliberate however the worker exits
+    stopRun(r.wpid, { group: true, began: r.began, up: r.up }); // pass the start facts so a reused pid is not killed (matters on Windows, where the group kill has no age guard)
+    hit.push(id);
+  }
   return [...new Set(hit)];
 }
 // Managed jobs whose worker is still alive — call after stopWorkers to report what would not stop.
@@ -239,10 +243,10 @@ export function guardCheck(id, worker) {
   const refuse = (guard.deny ?? []).filter((c) => mayDo(c) && !enforce.has(c));
   if (refuse.length) {
     // The worker can't be kept from a forbidden class, and no grant may license one, so running it is
-    // not safe. Stop the job (a clean, visible state) rather than spin on a stuck card with no exit;
-    // the person changes the worker or the guardrails, then revives.
-    raise(id, { kind: 'stuck', text: `"${worker.name}" can't be kept from: ${refuse.join(', ')}. Pick a worker that can, or drop these from the guardrails, then revive.` });
-    setControl(id, { stop: true });
+    // not safe. The open 'stuck' request both blocks the driver and shows the reason; the person's
+    // exit is to edit the guardrails (jobGuard) or change the worker. No setControl: that would hide
+    // the reason behind a bare "Stopped" and still re-stop on revive.
+    raise(id, { kind: 'stuck', text: `"${worker.name}" can't be kept from: ${refuse.join(', ')}. Drop these from the guardrails, or use a worker that can be, then revive.` });
     return 'refused';
   }
   const rev = manageOf(id)?.revision ?? 0; // an answer counts only at the revision it was given at, so changing the guardrails re-asks
@@ -286,8 +290,21 @@ const withBudget = (b) => { const clean = {}; for (const k of ['steps', 'minutes
 // form — advisers running CONCURRENTLY against an enforced read-only snapshot of the live working
 // state (uncommitted + untracked, taken while the writer is stopped) — is deferred to this safe
 // sequential fallback; add it only with the turn-lease and "no force-yield before process stop".
+// Which 'deny' classes no assigned worker can actually be kept from — an impossible guardrail.
+export function unenforceableDeny(top, does, guard) {
+  if (!guard?.deny?.length) return [];
+  const all = workers(AGENTS, top);
+  const chosen = [...new Set(Object.values(does ?? {}).filter(Boolean))].map((n) => all.find((w) => w.name === n)).filter(Boolean);
+  const canEnforce = new Set(chosen.flatMap((w) => w.enforce ?? []));
+  return guard.deny.filter((c) => !canEnforce.has(c));
+}
+
 export function startManaged(top, task, { workflow, does, goal, budget, cap = 4, guard = null }) {
   const flow = flowOf(top, workflow);
+  // Fail fast: a "never allow" guardrail no assigned worker can be kept from would make a job that can
+  // never take a step. Refuse to create it, rather than create a job that is stuck from birth.
+  const gaps = unenforceableDeny(top, does, guard);
+  if (gaps.length) throw new Error(`No assigned worker can be kept from: ${gaps.join(', ')}. A "never allow" guardrail needs an enforcement adapter, which these agents do not have yet — use "ask me first" instead, or pick a worker that can be sandboxed.`);
   const job = start(top, task, { flow, does });
   const h = acquire(job.id);
   const mode = new Set(Object.values(does ?? {}).filter(Boolean)).size >= 2 ? 'group' : 'workflow'; // 2+ agents sharing one worktree is a group; they take turns, which the single owner already serialises
@@ -297,6 +314,7 @@ export function startManaged(top, task, { workflow, does, goal, budget, cap = 4,
 
 // Turn an existing workflow job into a self-driving one, or change its goal/budget/guardrails.
 export function adopt(id, { goal, budget, cap = 4, guard }) {
+  if (guard !== undefined) { const job = load(id); const gaps = unenforceableDeny(job.project, job.does, guard); if (gaps.length) throw new Error(`No assigned worker can be kept from: ${gaps.join(', ')}. Use "ask me first" instead, or a worker that can be sandboxed.`); }
   const h = acquire(id);
   try { return setManage(h, { goal, budget: withBudget(budget), ...(guard === undefined ? {} : { guard }), caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); }
   finally { release(h); }
