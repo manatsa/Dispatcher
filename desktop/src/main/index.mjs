@@ -46,6 +46,23 @@ function killRun(id) {
 }
 function killAllRuns() { for (const id of [...runs.keys()]) killRun(id); }
 
+// The background driver: every few seconds, advance each self-driving (managed) job that nothing
+// is holding. drive() owns the job while it runs and stops at a block, so this never double-drives.
+const driving = new Set();
+let driveTimer = null;
+async function driveTick() {
+  if (!mainWindow) return;
+  let orch; let cards;
+  try { orch = await engine('orchestrate.mjs'); cards = (await engine('board.mjs')).cards(); } catch { return; }
+  if (orch.latched()) return; // the kill switch stops all dispatch
+  for (const c of cards) {
+    if (!c.managed || driving.has(c.id)) continue;
+    if (c.driving || ['waits', 'paused', 'failed', 'end'].includes(c.state)) continue;
+    driving.add(c.id);
+    Promise.resolve().then(() => orch.drive(c.id)).catch(() => {}).finally(() => driving.delete(c.id));
+  }
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1100,
@@ -207,7 +224,10 @@ app.whenReady().then(() => {
   });
 
   // The job board: every `run` task across every project (read-only). Not folder-scoped.
-  ipcMain.handle('board', async () => { try { return (await engine('board.mjs')).cards(); } catch { return []; } });
+  ipcMain.handle('board', async () => {
+    try { return { jobs: (await engine('board.mjs')).cards(), stopped: (await engine('orchestrate.mjs')).latched() }; }
+    catch { return { jobs: [], stopped: false }; }
+  });
   ipcMain.handle('job-log', async (_e, id, offset) => {
     if (typeof id !== 'string' || !/^[\w.-]{1,120}$/.test(id)) throw new Error('bad job id');
     const at = Number.isInteger(offset) && offset >= 0 ? offset : 0;
@@ -215,12 +235,53 @@ app.whenReady().then(() => {
     catch (e) { return { text: '', next: at, done: true, running: false, error: String(e.message || e) }; }
   });
 
+  // ---- managed-job writers: control, answering, and starting a self-driving job ----
+  const jobId = (id) => { if (typeof id !== 'string' || !/^[\w.-]{1,120}$/.test(id)) throw new Error('bad job id'); return id; };
+  const orch = () => engine('orchestrate.mjs');
+  ipcMain.handle('job-pause', async (_e, id) => { (await orch()).pauseJob(jobId(id)); return { ok: true }; });
+  ipcMain.handle('job-resume', async (_e, id) => { (await orch()).resumeJob(jobId(id)); driveTick(); return { ok: true }; });
+  ipcMain.handle('job-kill', async (_e, id) => { (await orch()).killJob(jobId(id)); return { ok: true }; });
+  ipcMain.handle('job-revive', async (_e, id) => { (await orch()).reviveJob(jobId(id)); driveTick(); return { ok: true }; });
+  ipcMain.handle('stop-all', async () => { (await orch()).latch('stopped from the dashboard'); return { ok: true }; });
+  ipcMain.handle('resume-all', async () => { (await orch()).clearStop(); driveTick(); return { ok: true }; });
+  ipcMain.handle('job-answer', async (_e, id, reqId, decision, revision) => {
+    jobId(id);
+    if (typeof reqId !== 'string' || !/^[\w.-]{1,80}$/.test(reqId)) throw new Error('bad request id');
+    const r = (await orch()).resolve(id, reqId, typeof decision === 'string' ? decision.slice(0, 4000) : decision, Number.isInteger(revision) ? revision : undefined);
+    driveTick();
+    return r;
+  });
+  ipcMain.handle('job-say', async (_e, id, answer, next) => {
+    jobId(id);
+    const { byPerson } = await engine('flow.mjs');
+    const run = (await engine('run.mjs')).load(id);
+    if (run.steps.some((s) => s.running)) throw new Error('a step is running; wait for it');
+    byPerson(run, { answer: typeof answer === 'string' ? answer.slice(0, 4000) : undefined, next: typeof next === 'string' ? next : undefined });
+    driveTick();
+    return { ok: true };
+  });
+  ipcMain.handle('job-adopt', async (_e, id, goal, budget) => {
+    const m = (await orch()).adopt(jobId(id), { goal: typeof goal === 'string' ? goal.slice(0, 2000) : '', budget: budget && typeof budget === 'object' ? budget : {} });
+    driveTick();
+    return m;
+  });
+  ipcMain.handle('workflows', gated(async (f) => (await engine('flow.mjs')).workflowsOf(f)));
+  ipcMain.handle('start-managed', gated(async (f, _e, opts) => {
+    const { task, workflow, does, goal, budget } = opts ?? {};
+    if (typeof task !== 'string' || typeof workflow !== 'string' || !does || typeof does !== 'object') throw new Error('task, workflow and does are required');
+    const r = (await orch()).startManaged(f, task.slice(0, 4000), { workflow, does, goal: typeof goal === 'string' ? goal : undefined, budget: budget && typeof budget === 'object' ? budget : {} });
+    driveTick();
+    return r;
+  }));
+
   ipcMain.handle('run-input', (_e, id, data) => { if (typeof data !== 'string') return; runs.get(id)?.proc.write(data); });
   ipcMain.handle('run-resize', (_e, id, cols, rows) => { if (Number.isInteger(cols) && Number.isInteger(rows)) { try { runs.get(id)?.proc.resize(cols, rows); } catch {} } });
   ipcMain.handle('run-kill', (_e, id) => killRun(id));
 
   createWindow();
+  driveTimer = setInterval(driveTick, 4000);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
+app.on('will-quit', () => { clearInterval(driveTimer); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

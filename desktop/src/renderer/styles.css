@@ -177,6 +177,32 @@ button:disabled { opacity: 0.5; cursor: default; }
 .log { max-height: 280px; overflow: auto; background: #0e0e12; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
 .unread { align-self: center; font-size: 12px; color: var(--ask); border-color: var(--ask); }
 
+/* Dashboard chrome: the top bar, the kill-switch banner, the new-job sheet and a card's controls. */
+.dash { display: flex; flex-direction: column; gap: 14px; }
+.board-bar { display: flex; align-items: center; gap: 10px; }
+.bar-spacer { flex: 1; }
+.warn { color: var(--fail); border-color: var(--fail); }
+.warn:hover { border-color: var(--fail); background: rgba(229,72,77,.1); }
+.danger { color: var(--pass); border-color: var(--pass); }
+.danger:hover { border-color: var(--pass); background: rgba(88,193,138,.1); }
+.kill-banner { margin: 0; padding: 8px 12px; border-radius: 8px; background: rgba(229,72,77,.12); border: 1px solid var(--fail); color: var(--fail); font-size: 13px; }
+
+.newjob { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.newjob-head { display: flex; align-items: center; justify-content: space-between; }
+.newjob-head button { border: none; background: none; color: var(--muted); font-size: 16px; padding: 0 4px; }
+.newjob-head button:hover { color: var(--text); }
+.newjob label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.newjob input, .newjob select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font: inherit; }
+.newjob input:focus, .newjob select:focus { outline: none; border-color: var(--pink); }
+
+.controls { display: flex; flex-direction: column; gap: 10px; }
+.req { background: rgba(226,162,59,.1); border: 1px solid var(--ask); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+.req-text { font-size: 13px; color: var(--text); }
+.req-acts, .row-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ask-box { display: flex; gap: 8px; }
+.ask-box input { flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font: inherit; }
+.ask-box input:focus { outline: none; border-color: var(--pink); }
+
 @media (prefers-reduced-motion: reduce) {
   .job, .job::before, .job.attn, .job.live, .job .dot, .spark .tick.run, .balloon, .job-update.fade { animation: none !important; }
   .job.live::before { opacity: 0; }

@@ -22,32 +22,53 @@ export const hideStream = (text) => {
   return hide(marked).replace(/\x00/g, () => codes[i++] ?? '');
 };
 
-// A NAMED trigger (Bearer, --api-key=, token:) that sits right before the trailing token, so
-// the two are held and released together — `hide` needs the prefix to recognise the value.
-const PREFIX = /(?:\bBearer\s+|\bBasic\s+|--?[\w-]*(?:key|token|secret|password)["']?[\s=,]+["']?|\w*(?:key|token|secret|password)["']?\s*[=:]\s*["']?)$/i;
+// A NAMED trigger (Bearer, --api-key=, token:) that sits right before the trailing token, so the
+// two are held and released together — `hide` needs the prefix to recognise the value. Every
+// quantifier is bounded, so a long delimiter-free run can't make this backtrack (it runs on each
+// push, in the desktop main process).
+const PREFIX = /(?:\bBearer\s+|\bBasic\s+|--?[\w-]{0,80}(?:key|token|secret|password)["']?[\s=,]{0,6}["']?|[\w-]{0,60}(?:key|token|secret|password)["']?\s{0,6}[=:]\s{0,6}["']?)$/i;
+// A bare keyword whose value has not arrived yet (operator still to come): hold it.
+const KEYWORD = /(?:\bBearer|\bBasic|["']?(?:api[-_]?key|access[-_]?token|key|token|secret|password|authorization)["']?)[\s:=]{0,4}$/i;
+// An address authority still being typed — scheme://[user[:pass]] with no '@' yet.
+const AUTHORITY = /[a-z][\w+.-]{0,40}:\/\/[^\s@]{0,400}$/i;
+// The trailing token could be the start of a known key scheme (anchored, so "task"/"asks" don't match).
+const SCHEME = /^(sk[-_]|sk$|gh[pousr]?_?|github_?p?|xox[abprs]?-?|AKIA?|AIza?|glpat-?)/;
+const ANSIY = /\x1b\[[0-9;?]*[ -/]*[@-~]/y; // sticky, to walk ANSI sequences without O(n^2) slicing
+const DELIM1 = /[\s\x00-\x1f\x7f-\x9f"',]/;
+const lastTokenOf = (s) => { let i = s.length; while (i > 0 && !DELIM1.test(s[i - 1])) i -= 1; return s.slice(i); }; // backward scan, not a `*$` regex that backtracks O(n^2) on a trailing delimiter
 // Could this trailing text still be the start of a secret? Then keep holding it even when idle.
-const SUSPECT = (s) => /sk-|sk_live_|gh[pousr]_|github_pat_|xox[abprs]-|AKIA|AIza|glpat-|key|token|secret|password|bearer|basic/i.test(s) || (s.replace(ANSI, '').length >= 12 && /\d/.test(s));
+const SUSPECT = (s) => { const flat = s.replace(ANSI, ''); return KEYWORD.test(flat) || AUTHORITY.test(flat) || SCHEME.test(lastTokenOf(flat)) || (flat.length >= 12 && /\d/.test(flat)); };
 
-// Boundary-safe streaming redaction. The recognised secrets have no upper bound but a value
-// runs until whitespace, a quote, a comma, or a control char, so this releases everything up
-// to the last such delimiter (after `hideStream`) and holds only the still-growing trailing
-// token (plus any NAMED prefix before it), which a later chunk could extend into a key. On a
-// delimiter-free run past `cap` it suppresses rather than leak. `drain()` lets a caller flush
-// a stalled tail that cannot be a secret, so an interactive prompt is not held back. Use this
-// for any stream (a PTY, a tailed log); `hide`/`clean` are for a whole string you already hold.
+// Boundary-safe streaming redaction. Recognised secrets have no upper bound but a value runs
+// until whitespace, a quote, a comma, or a control char. This releases everything up to the last
+// safe point and holds the rest: the still-growing trailing token, any NAMED prefix or bare
+// keyword before it, and an address authority not yet closed by '@' — all judged on an
+// ANSI-stripped view, so a colour code between a keyword and its value can't split them. On a
+// delimiter-free run past `cap` it suppresses rather than leak. `drain()` flushes a stalled tail
+// that cannot be a secret. Use this for any stream (a PTY, a tailed log); `hide`/`clean` are for
+// a whole string you already hold.
 export function redactor(cap = 1 << 16) {
   let buf = '';
   let hush = false; // inside an oversized delimiter-free run being suppressed
-  const tail = /[^\s\x00-\x1f\x7f-\x9f"',]*$/; // the trailing token that a later chunk could still grow
   const delim = /[\s\x00-\x1f\x7f-\x9f"',]/;
-  const flushable = () => { // the longest safe-to-release prefix of buf, and the held remainder
-    const token = tail.exec(buf)[0];
-    const pre = buf.slice(0, buf.length - token.length);
-    const pm = PREFIX.exec(pre);
-    let cut = pm ? pm.index : pre.length;
-    const open = /\x1b(\[[0-9;?]*[ -/]*)?$/.exec(buf.slice(0, cut)); // never split an ANSI sequence from the key it may precede
-    if (open) cut = open.index;
-    return cut;
+  const flushable = () => { // the original-string index up to which buf is safe to release
+    // Strip ANSI sequences for the boundary logic, keeping a map from stripped index to original.
+    // Built in runs (not char-by-char) so a long line stays O(n), never O(n^2).
+    const parts = []; const map = [];
+    for (let i = 0; i < buf.length;) {
+      if (buf[i] === '\x1b') { ANSIY.lastIndex = i; if (ANSIY.exec(buf)) { i = ANSIY.lastIndex; continue; } }
+      let j = i + 1; while (j < buf.length && buf[j] !== '\x1b') j += 1;
+      parts.push(buf.slice(i, j)); for (let k = i; k < j; k += 1) map.push(k); i = j;
+    }
+    map.push(buf.length); // sentinel for a cut at the very end
+    const flat = parts.join('');
+    let cut = flat.length - lastTokenOf(flat).length; // the trailing token is always held
+    const look = (re, from) => { const base = Math.max(0, from - 300); const m = re.exec(flat.slice(base, from)); return m ? base + m.index : -1; };
+    for (const c of [look(PREFIX, cut), look(KEYWORD, cut), look(AUTHORITY, flat.length)]) if (c >= 0) cut = Math.min(cut, c);
+    let orig = map[Math.max(0, Math.min(cut, flat.length))];
+    const dangling = /\x1b(\[[0-9;?]*[ -/]*)?$/.exec(buf); // an incomplete ANSI sequence at the end: hold it whole for the next chunk
+    if (dangling && orig > dangling.index) orig = dangling.index;
+    return orig;
   };
   const self = {
     push(chunk) {
@@ -76,14 +97,14 @@ export function redactor(cap = 1 << 16) {
 }
 // Everything printed passes here: no key, no password in an address, no terminal codes, one line per value.
 export function clean(value) {
-  if (typeof value === 'string') return hide(value).replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ');
+  if (typeof value === 'string') return hide(value.replace(ANSI, '\x00')).replace(/[\x00-\x1f\x7f-\x9f]+/g, ' '); // collapse ANSI first, else hide's \b misses a coloured key
   if (Array.isArray(value)) return value.map(clean);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [clean(k), clean(v)]));
   return value;
 }
 
 // The same for a text of several lines, like a handover or an answer. Its tabs stay: a Makefile, or a page of Go, is another one without them.
-export const cleanLines = (text) => text.split('\n').map((l) => hide(l).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]+/g, ' ')).join('\n');
+export const cleanLines = (text) => text.split('\n').map((l) => hide(l.replace(ANSI, '\x00')).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]+/g, ' ')).join('\n');
 
 // Clean a whole text, THEN keep its last `size` characters — never the other way round, so a
 // secret straddling the cut can't lose its prefix and slip through. For a handover or summary

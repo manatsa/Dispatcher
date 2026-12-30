@@ -111,6 +111,8 @@ export const written = (file) => opened(file, (fd) => fs.fstatSync(fd));
 export const head = (file, most) => part(file, 0, most).toString('utf8');
 /** The end of a file, however long it is. */
 export const tail = (file, most) => part(file, Math.max(0, fs.statSync(file).size - most), most).toString('utf8');
+/** Up to `most` bytes from byte `from` (reset to the start if `from` is past the end: the file was replaced), with where it started and how long the file is. For reading a log incrementally. */
+export const chunk = (file, from, most) => { const size = fs.statSync(file).size; const start = from > size ? 0 : from; return { buf: part(file, start, most), start, size }; };
 const MOST = 8_000_000; // of what one agent reported: the beginning of a longer one is read, and its end, which says how it went
 /** What an agent reported into this file, in whole lines: of a very long one the middle is left out, and never a part of a line. */
 export function reported(file) {

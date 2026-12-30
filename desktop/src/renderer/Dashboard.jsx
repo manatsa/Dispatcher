@@ -42,13 +42,13 @@ function Sparkline({ steps }) {
 function JobDrawer({ job }) {
   const [log, setLog] = useState('');
   const [err, setErr] = useState(null);
-  const cur = useRef({ step: null, next: 0 });
+  const cur = useRef({ step: null, file: null, next: 0 });
   const body = useRef(null);
   const atBottom = useRef(true);
   const [unread, setUnread] = useState(false);
 
   useEffect(() => {
-    cur.current = { step: null, next: 0 };
+    cur.current = { step: null, file: null, next: 0 };
     setLog(''); setUnread(false);
     let live = true, busy = false;
     const tick = async () => {
@@ -57,10 +57,12 @@ function JobDrawer({ job }) {
         const r = await api.jobLog(job.id, cur.current.next);
         if (!live) return;
         if (r.error) setErr(r.error);
-        else if (cur.current.step !== null && r.step !== cur.current.step) { setLog(''); cur.current = { step: r.step ?? null, next: 0 }; return; } // a new step: start its log over
+        // A new step, or the same step handing over from its `.log` to its `.md`: the two share no
+        // byte offset, so start that source over from 0 rather than resume at a stale `next`.
+        else if ((cur.current.step !== null && r.step !== cur.current.step) || (cur.current.file !== null && r.file !== cur.current.file)) { setLog(''); cur.current = { step: r.step ?? null, file: r.file ?? null, next: 0 }; return; }
         else {
           if (r.text) { setLog((l) => l + r.text); if (!atBottom.current) setUnread(true); }
-          cur.current = { step: r.step ?? cur.current.step, next: r.next };
+          cur.current = { step: r.step ?? cur.current.step, file: r.file ?? cur.current.file, next: r.next };
         }
       } catch (e) { if (live) setErr(String(e.message ?? e)); }
       finally { busy = false; }
@@ -83,7 +85,8 @@ function JobDrawer({ job }) {
 
   return (
     <div className="drawer">
-      {job.ask && <div className="drawer-ask"><strong>Asks:</strong> {job.ask}</div>}
+      <JobControls job={job} />
+      {job.goal && <div className="muted">Goal: {job.goal}</div>}
       {job.verdict && <div className="muted">Last verdict: {job.verdict}</div>}
       <div className="steps-line">
         {job.steps.map((s, i) => (
@@ -94,6 +97,51 @@ function JobDrawer({ job }) {
         {err ? <span className="error">{err}</span> : (log || <span className="muted">Waiting for activity…</span>)}
       </div>
       {unread && <button className="unread" onClick={() => { const el = body.current; el.scrollTop = el.scrollHeight; setUnread(false); }}>↓ new activity</button>}
+    </div>
+  );
+}
+
+// What a person can do with a job from its card: answer what it asks, grant or deny a request,
+// sign off a reached goal, and pause/stop it. Every write goes through the engine's owner layer.
+function JobControls({ job }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const run = async (fn) => { setErr(null); setBusy(true); try { await fn(); } catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); } };
+  const stopped = job.state === 'paused' && /stopped/i.test(job.label);
+  const paused = job.state === 'paused' && !stopped;
+
+  return (
+    <div className="controls">
+      {err && <p className="error">{err}</p>}
+      {job.requests.map((r) => (
+        <div key={r.reqId} className="req">
+          <div className="req-text"><strong>{r.kind === 'permission' ? 'Permission:' : r.kind === 'signoff' ? 'Sign-off:' : 'Asks:'}</strong> {r.text}</div>
+          <div className="req-acts">
+            {(r.options?.length ? r.options : r.kind === 'signoff' ? ['accept', 'reject'] : ['grant', 'deny']).map((opt) => (
+              <button key={opt} disabled={busy} className={/grant|accept|allow|yes/i.test(opt) ? 'pick' : ''} onClick={() => run(() => api.jobAnswer(job.id, r.reqId, opt, r.revision))}>{opt}</button>
+            ))}
+          </div>
+        </div>
+      ))}
+      {job.ask && job.requests.length === 0 && (
+        <form className="ask-box" onSubmit={(e) => { e.preventDefault(); if (text.trim()) run(async () => { await api.jobSay(job.id, text.trim()); setText(''); }); }}>
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Answer this question…" />
+          <button className="pick" disabled={busy || !text.trim()}>Send</button>
+        </form>
+      )}
+      {!job.managed && job.drivable && (
+        <form className="ask-box" onSubmit={(e) => { e.preventDefault(); run(() => api.jobAdopt(job.id, text.trim())); }}>
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Let it drive itself toward a goal…" />
+          <button className="pick" disabled={busy}>Self-drive</button>
+        </form>
+      )}
+      <div className="row-acts">
+        {job.managed && (stopped ? <button disabled={busy} onClick={() => run(() => api.jobRevive(job.id))}>Revive</button>
+          : paused ? <button disabled={busy} onClick={() => run(() => api.jobResume(job.id))}>Resume</button>
+            : <button disabled={busy} onClick={() => run(() => api.jobPause(job.id))}>Pause</button>)}
+        {job.managed && !stopped && <button className="warn" disabled={busy} onClick={() => run(() => api.jobKill(job.id))}>Stop this job</button>}
+      </div>
     </div>
   );
 }
@@ -127,8 +175,11 @@ function JobCard({ job, open, onToggle, balloon }) {
 
 export default function Dashboard() {
   const [jobs, setJobs] = useState(null);
+  const [stopped, setStopped] = useState(false);
   const [err, setErr] = useState(null);
   const [openId, setOpenId] = useState(null);
+  const [showNew, setShowNew] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
   const inFlight = useRef(false);
   const prevAttn = useRef(new Set());
   const [popped, setPopped] = useState(() => new Set());
@@ -141,9 +192,10 @@ export default function Dashboard() {
       if (inFlight.current || !live || document.visibilityState !== 'visible') return;
       inFlight.current = true;
       try {
-        const list = await api.board();
+        const data = await api.board();
         if (!live) return;
-        setJobs(list); setErr(null);
+        const list = data.jobs ?? [];
+        setJobs(list); setStopped(!!data.stopped); setErr(null);
         const now = new Set(list.filter((j) => j.attention).map((j) => j.id));
         const newly = [...now].filter((id) => !prevAttn.current.has(id));
         if (newly.length) {
@@ -161,34 +213,118 @@ export default function Dashboard() {
     return () => { live = false; clearInterval(h); document.removeEventListener('visibilitychange', vis); };
   }, []);
 
-  if (err) return <p className="error">{err}</p>;
-  if (!jobs) return <p className="muted">…</p>;
-  if (jobs.length === 0) return (
-    <p className="muted empty">No tracked jobs yet. A job appears here once you start one with <code>dispatcher run</code> in a project. The Run tab's sessions are ad-hoc and are not tracked jobs.</p>
-  );
-
   // Freeze the order while a card's drawer is open, so a poll can't move what you're reading.
-  let order;
-  if (openId && orderRef.current.length) {
-    const byId = new Map(jobs.map((j) => [j.id, j]));
-    order = orderRef.current.filter((id) => byId.has(id)).map((id) => byId.get(id));
-    for (const j of jobs) if (!orderRef.current.includes(j.id)) order.push(j);
-  } else {
-    order = ordered(jobs);
-    orderRef.current = order.map((j) => j.id);
+  let order = [];
+  if (jobs && jobs.length) {
+    if (openId && orderRef.current.length) {
+      const byId = new Map(jobs.map((j) => [j.id, j]));
+      order = orderRef.current.filter((id) => byId.has(id)).map((id) => byId.get(id));
+      for (const j of jobs) if (!orderRef.current.includes(j.id)) order.push(j);
+    } else {
+      order = ordered(jobs);
+      orderRef.current = order.map((j) => j.id);
+    }
   }
 
   return (
-    <div className="board" ref={host}>
-      {order.map((job) => (
-        <JobCard
-          key={job.id}
-          job={job}
-          open={openId === job.id}
-          balloon={popped.has(job.id)}
-          onToggle={() => setOpenId((o) => (o === job.id ? null : job.id))}
-        />
-      ))}
+    <div className="dash">
+      <div className="board-bar">
+        <button className="pick" onClick={() => setShowNew(true)}>+ New job</button>
+        <span className="bar-spacer" />
+        {stopped
+          ? <button className="danger" onClick={() => api.resumeAll()}>▶ Resume all jobs</button>
+          : confirmStop
+            ? <button className="warn" onClick={() => { setConfirmStop(false); api.stopAll(); }} onBlur={() => setConfirmStop(false)}>Really stop every job?</button>
+            : <button className="warn" onClick={() => setConfirmStop(true)}>■ Stop all jobs</button>}
+      </div>
+      {stopped && <p className="kill-banner">The kill switch is on. No job takes a step until you resume.</p>}
+      {showNew && <NewJob onClose={() => setShowNew(false)} />}
+      {err && <p className="error">{err}</p>}
+      {!jobs && <p className="muted">…</p>}
+      {jobs && jobs.length === 0 && (
+        <p className="muted empty">No tracked jobs yet. Start one with <b>+ New job</b>, or with <code>dispatcher run --workflow &lt;name&gt;</code> in a project. The Run tab's sessions are ad-hoc and are not tracked jobs.</p>
+      )}
+      <div className="board" ref={host}>
+        {order.map((job) => (
+          <JobCard
+            key={job.id}
+            job={job}
+            open={openId === job.id}
+            balloon={popped.has(job.id)}
+            onToggle={() => setOpenId((o) => (o === job.id ? null : job.id))}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Start a fresh self-driving job: pick a project folder, a workflow, a worker per role, a goal
+// and optional budget. Everything the loop needs is set before the first step.
+function NewJob({ onClose }) {
+  const [folder, setFolder] = useState(null);
+  const [flows, setFlows] = useState(null);
+  const [agents, setAgents] = useState([]);
+  const [wf, setWf] = useState('');
+  const [task, setTask] = useState('');
+  const [goal, setGoal] = useState('');
+  const [does, setDoes] = useState({});
+  const [steps, setSteps] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+
+  const pick = async () => {
+    setErr(null);
+    const f = await api.pickFolder();
+    if (!f) return;
+    setFolder(f);
+    try {
+      const [fl, ag] = await Promise.all([api.workflows(f), api.agents(f)]);
+      setFlows(fl); setAgents(ag.filter((a) => a.installed)); setWf(fl[0]?.id ?? '');
+    } catch (e) { setErr(String(e.message ?? e)); setFlows([]); }
+  };
+  const roles = flows?.find((f) => f.id === wf)?.roles ?? [];
+  const ready = folder && wf && task.trim() && roles.every((r) => does[r.id]);
+
+  const start = async () => {
+    setErr(null); setBusy(true);
+    try {
+      const budget = steps.trim() && Number(steps) > 0 ? { steps: Number(steps) } : {};
+      await api.startManaged(folder, { task: task.trim(), workflow: wf, does, goal: goal.trim(), budget });
+      onClose();
+    } catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="newjob">
+      <div className="newjob-head"><strong>New self-driving job</strong><button onClick={onClose}>✕</button></div>
+      {err && <p className="error">{err}</p>}
+      {!folder ? (
+        <button className="pick" onClick={pick}>Pick a project folder…</button>
+      ) : (
+        <>
+          <code className="folder">{folder}</code>
+          {!flows ? <p className="muted">Reading workflows…</p> : flows.length === 0 ? (
+            <p className="muted">This project has no workflows. Run <code>dispatcher setup</code> there first.</p>
+          ) : (
+            <>
+              <label>Workflow<select value={wf} onChange={(e) => setWf(e.target.value)}>{flows.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+              <label>Task<input value={task} onChange={(e) => setTask(e.target.value)} placeholder="What should it build?" /></label>
+              <label>Goal <span className="muted">(when is it done)</span><input value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="Optional — defaults to the task" /></label>
+              {roles.map((r) => (
+                <label key={r.id}>Worker for <b>{r.id}</b>{r.reads ? ' (reviews)' : ''}
+                  <select value={does[r.id] ?? ''} onChange={(e) => setDoes((d) => ({ ...d, [r.id]: e.target.value }))}>
+                    <option value="">choose…</option>
+                    {agents.map((a) => <option key={a.id} value={a.name}>{a.name}</option>)}
+                  </select>
+                </label>
+              ))}
+              <label>Step budget <span className="muted">(optional)</span><input value={steps} onChange={(e) => setSteps(e.target.value.replace(/\D/g, ''))} placeholder="e.g. 20" /></label>
+              <button className="pick" disabled={!ready || busy} onClick={start}>{busy ? 'Starting…' : 'Start it driving'}</button>
+            </>
+          )}
+        </>
+      )}
     </div>
   );
 }

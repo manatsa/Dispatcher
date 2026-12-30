@@ -33,7 +33,7 @@ export function taskOf(t) {
   };
 }
 
-const WORDS = { new: 'Starting', running: 'At work', failed: 'Stopped', asks: 'Has a question for you', waits: 'Waits for you', paused: 'Paused between two steps', end: 'Done', done: 'Built, in its own branch' };
+export const WORDS = { new: 'Starting', running: 'At work', failed: 'Stopped', asks: 'Has a question for you', waits: 'Waits for you', paused: 'Paused between two steps', end: 'Done', done: 'Built, in its own branch' };
 const large = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** The words the person's own agent gets for a step that is the lead's or the person's. Dispatcher never merges: this agent asks its person. */

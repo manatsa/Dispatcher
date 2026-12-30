@@ -2,14 +2,13 @@
 // Dashboard or `dispatcher board`). Reads only. One unreadable task never sinks the rest.
 import fs from 'node:fs';
 import path from 'node:path';
-import { home, load, alive } from './run.mjs';
-import { taskOf } from './tasks.mjs';
+import { home, load, alive, chunk } from './run.mjs';
+import { taskOf, WORDS as LABEL } from './tasks.mjs';
 import { clean, cleanLines } from './keys.mjs';
 import { isManaged, manageOf, control, requests, ownerOf, latched } from './orchestrate.mjs';
 
 // One word per state, and the colour family a card wears. Kept here, not in the engine's core,
 // because how a thing looks is the screen's business.
-const LABEL = { new: 'Starting', running: 'At work', failed: 'Stopped', asks: 'Has a question for you', waits: 'Waits for you', paused: 'Paused between steps', end: 'Done', done: 'Built, in its own branch' };
 const COLOR = { new: 'slate', running: 'green', failed: 'red', asks: 'amber', waits: 'amber', paused: 'blue', end: 'teal', done: 'teal' };
 const h = (s) => clean(String(s ?? ''));
 
@@ -91,28 +90,31 @@ export function cards() {
 export function jobLog(id, offset = 0) {
   const t = load(id); // validates the id; throws if gone, caller isolates
   const last = t.steps.at(-1);
-  if (!last) return { text: '', next: 0, done: true, running: false };
+  if (!last) return { text: '', next: 0, done: true, running: false, step: 0, file: null };
   const starts = fs.readdirSync(t.at).filter((f) => /^\d+\.start$/.test(f)).map((f) => parseInt(f, 10)); // ended steps drop `n`; the newest .start is this step
   const n = starts.length ? Math.max(...starts) : 0;
   const md = path.join(t.at, `${n}.md`);
   const log = path.join(t.at, `${n}.log`);
-  const file = fs.existsSync(md) && fs.statSync(md).size ? md : (fs.existsSync(log) ? log : md);
-  if (!fs.existsSync(file)) return { text: '', next: offset, done: !last.running, running: !!last.running };
-  const size = fs.statSync(file).size;
-  let from = offset > size ? 0 : offset; // a new step rotates the file
-  const len = Math.min(size - from, 1 << 16);
-  let chunk = '';
-  if (len > 0) {
-    const fd = fs.openSync(file, 'r');
-    const buf = Buffer.alloc(len);
-    fs.readSync(fd, buf, 0, len, from);
-    fs.closeSync(fd);
-    chunk = buf.toString('utf8');
+  // `which` names the source so the caller can reset its offset when the step hands over from
+  // the stderr `.log` to the handover `.md`: the two files share no byte offset.
+  const which = fs.existsSync(md) && fs.statSync(md).size ? 'md' : (fs.existsSync(log) ? 'log' : 'md');
+  const file = which === 'md' ? md : log;
+  const base = { done: !last.running, running: !!last.running, step: n, file: which };
+  if (!fs.existsSync(file)) return { text: '', next: offset, ...base };
+  const CAP = 1 << 16;
+  const { buf, start, size } = chunk(file, offset, CAP);
+  const atEof = start + buf.length >= size; // read right up to the current end of file
+  const nl = buf.lastIndexOf(0x0a); // last newline as a raw byte, so UTF-8 decoding can't shift the cut
+  let emit, consumed;
+  if ((last.running || !atEof) && nl < 0) {
+    // No line boundary and more is still coming (or the file is longer than one read): hold the
+    // partial line so a secret in it can't be cut mid-pattern. If a single line is itself longer
+    // than the read window it would stall forever, so suppress it rather than leak or hang.
+    if (buf.length >= CAP) { emit = '[hidden]\n'; consumed = buf.length; } else { emit = ''; consumed = 0; }
+  } else if (last.running || !atEof) {
+    emit = buf.subarray(0, nl + 1).toString('utf8'); consumed = nl + 1; // release whole lines, hold the rest
+  } else {
+    emit = buf.toString('utf8'); consumed = buf.length; // finished step, read to EOF: flush the lot
   }
-  const nl = chunk.lastIndexOf('\n');
-  // While the step still runs, hold any partial last line so a secret in it can't be cut; once
-  // it is done nothing more comes, so flush the whole slice.
-  const emit = last.running ? (nl >= 0 ? chunk.slice(0, nl + 1) : '') : chunk;
-  const consumed = last.running ? (nl >= 0 ? Buffer.byteLength(emit, 'utf8') : 0) : len;
-  return { text: cleanLines(emit), next: from + consumed, done: !last.running, running: !!last.running, step: n };
+  return { text: cleanLines(emit), next: start + consumed, ...base };
 }

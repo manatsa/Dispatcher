@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { redactor, hide, hideStream, cleanClip } from '../src/keys.mjs';
+import { redactor, hide, hideStream, cleanClip, clean, cleanLines } from '../src/keys.mjs';
+
+const two = (a, b) => { const r = redactor(); return r.push(a) + r.push(b) + r.flush(); };
 
 const feed = (text, size) => {
   const r = redactor();
@@ -92,6 +94,46 @@ test('cleanClip hides a secret straddling the clip boundary (handover before tru
   assert.ok(!out.includes(key), 'a straddling secret leaked when cleaned after the cut');
   assert.ok(!/A{16,}/.test(out), 'leaked a raw run of the key body');
   assert.ok(out.length <= 12000, 'clip did not bound the length');
+});
+
+test('clean and cleanLines hide a coloured key (not only the streaming path)', () => {
+  const key = 'sk-ABCDEFGHIJKLMNOP1234';
+  const coloured = `\x1b[32m${key}\x1b[0m`;
+  assert.ok(!clean(coloured).includes(key), `clean leaked a coloured key: ${clean(coloured)}`);
+  assert.ok(!cleanLines(coloured).includes(key), `cleanLines leaked a coloured key: ${cleanLines(coloured)}`);
+  assert.ok(!cleanClip(coloured, 1000).includes(key), 'cleanClip leaked a coloured key');
+});
+
+test('a NAMED prefix is held across an ANSI code before its value', () => {
+  assert.ok(!two('--api-key=\x1b[32mSECRETVALUE123', ' done\n').includes('SECRETVALUE123'), 'flag value leaked past a colour code');
+  assert.ok(!two('Authorization: Bearer \x1b[33mabc123def456ghi', ' ok\n').includes('abc123def456ghi'), 'bearer value leaked past a colour code');
+});
+
+test('a keyword is held until its operator and value arrive, even split on a quote or space', () => {
+  assert.ok(!two('"password"', ': "abcd1234efgh5678"\n').includes('abcd1234efgh5678'), 'password value leaked across a quote split');
+  assert.ok(!two('token ', '= abcd1234efgh5678\n').includes('abcd1234efgh5678'), 'token value leaked across a space split');
+});
+
+test('drain holds a partial key scheme and a half-typed address authority', () => {
+  const r = redactor();
+  r.push('sk'); r.drain();
+  assert.ok(!(r.push('-ABCDEFGHIJKLMNOP1234\n') + r.flush()).includes('sk-ABCDEFGHIJKLMNOP1234'), 'a split key scheme leaked after drain');
+  const r2 = redactor();
+  r2.push('postgres://admin:hunter'); r2.drain();
+  assert.ok(!(r2.push('two@db.example.com\n') + r2.flush()).includes('huntertwo'), 'an address password leaked after drain');
+});
+
+test('an address password split on a comma is still hidden', () => {
+  assert.ok(!two('https://user:pa,ss', 'word@host.com\n').includes('pa,ssword'), 'a comma-split URL password leaked');
+});
+
+test('a long delimiter-free run is handled fast (no catastrophic backtracking)', () => {
+  const t0 = Date.now();
+  const r = redactor();
+  r.push('A'.repeat(60000) + '\n');
+  r.flush();
+  const ms = Date.now() - t0;
+  assert.ok(ms < 1000, `redactor took ${ms}ms on a 60k run (backtracking?)`);
 });
 
 test('plain text with no secret is passed through unchanged', () => {
