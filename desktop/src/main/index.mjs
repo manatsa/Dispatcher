@@ -40,6 +40,7 @@ let nextRun = 1;
 function killRun(id) {
   const r = runs.get(id);
   if (!r) return;
+  clearTimeout(r.timer);
   try { r.proc.kill(); } catch {}
   runs.delete(id);
 }
@@ -184,11 +185,16 @@ app.whenReady().then(() => {
     const proc = pty.spawn(command, [], { name: 'xterm-256color', cols: 100, rows: 30, cwd: f, env });
     const id = nextRun++;
     const san = redactor();
-    runs.set(id, { proc, san });
-    proc.onData((d) => { const out = san.push(d); if (out && mainWindow) mainWindow.webContents.send('run-data', { id, text: out }); });
+    const entry = { proc, san, timer: null };
+    runs.set(id, entry);
+    const send = (text) => { if (text && mainWindow) mainWindow.webContents.send('run-data', { id, text }); };
+    // A prompt with no trailing newline is held by the redactor; drain it once the stream goes quiet.
+    const kickDrain = () => { clearTimeout(entry.timer); entry.timer = setTimeout(() => send(san.drain()), 30); };
+    proc.onData((d) => { send(san.push(d)); kickDrain(); });
     proc.onExit(({ exitCode }) => {
-      const tail = san.flush();
-      if (mainWindow) { if (tail) mainWindow.webContents.send('run-data', { id, text: tail }); mainWindow.webContents.send('run-exit', { id, code: exitCode }); }
+      clearTimeout(entry.timer);
+      send(san.flush());
+      if (mainWindow) mainWindow.webContents.send('run-exit', { id, code: exitCode });
       runs.delete(id);
     });
     return { id, command };
@@ -198,6 +204,15 @@ app.whenReady().then(() => {
   ipcMain.handle('accounts', async () => {
     const m = await engine('accounts.mjs');
     return m.accounts().map((a) => ({ name: a.name, agent: a.agent, state: a.state, plan: a.plan ?? null, limits: a.limits ?? [] }));
+  });
+
+  // The job board: every `run` task across every project (read-only). Not folder-scoped.
+  ipcMain.handle('board', async () => { try { return (await engine('board.mjs')).cards(); } catch { return []; } });
+  ipcMain.handle('job-log', async (_e, id, offset) => {
+    if (typeof id !== 'string' || !/^[\w.-]{1,120}$/.test(id)) throw new Error('bad job id');
+    const at = Number.isInteger(offset) && offset >= 0 ? offset : 0;
+    try { return (await engine('board.mjs')).jobLog(id, at); }
+    catch (e) { return { text: '', next: at, done: true, running: false, error: String(e.message || e) }; }
   });
 
   ipcMain.handle('run-input', (_e, id, data) => { if (typeof data !== 'string') return; runs.get(id)?.proc.write(data); });

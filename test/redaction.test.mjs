@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { redactor, hide } from '../src/keys.mjs';
+import { redactor, hide, hideStream } from '../src/keys.mjs';
 
 const feed = (text, size) => {
   const r = redactor();
@@ -29,11 +29,52 @@ test('a Bearer token split across chunks is still hidden (prefix + value kept to
   }
 });
 
-test('a secret with no trailing delimiter is hidden on flush', () => {
+// The streaming regression: a prompt or frame with no trailing newline must still appear.
+test('a prompt that ends in a space is released on push, not held until flush', () => {
+  const r = redactor();
+  assert.equal(r.push('Trust this folder? '), 'Trust this folder? ');
+});
+
+test('an ANSI frame with no newline is released; only the trailing word is held, then drained', () => {
+  const r = redactor();
+  const out = r.push('\x1b[2J\x1b[Hmenu');
+  assert.ok(out.includes('\x1b[2J'), 'the escape frame was held back');
+  assert.ok(!out.includes('menu'), 'the growing trailing word was released early');
+  const rest = r.drain();
+  assert.ok(rest.includes('menu'), 'an idle drain did not release the non-secret tail');
+  assert.equal(out + rest, '\x1b[2J\x1b[Hmenu', 'the frame was corrupted across the hold boundary');
+});
+
+test('a coloured key split right after its escape is still hidden', () => {
   const key = 'sk-ABCDEFGHIJKLMNOPQRSTUVWX';
-  const out = feed(`tail ${key}`, 3); // no newline, no trailing space
-  assert.ok(!out.includes(key), out);
-  assert.ok(out.includes('[key hidden]'), out);
+  const r = redactor();
+  const a = r.push('\x1b['); // the escape arrives on its own
+  const b = r.push(`32m${key}\x1b[0m\n`);
+  const out = a + b;
+  assert.ok(!out.includes(key), `coloured key leaked when split at the escape: ${out}`);
+  assert.ok(out.includes('[key hidden]'), 'key not hidden when the escape was split off');
+});
+
+test('a single keystroke echo is held then drained (never lost)', () => {
+  const r = redactor();
+  assert.equal(r.push('a'), '');
+  assert.equal(r.drain(), 'a');
+});
+
+test('a colour code before a key does not defeat redaction', () => {
+  const key = 'sk-ABCDEFGHIJKLMNOPQRSTUVWX';
+  assert.ok(!hideStream(`\x1b[32m${key}\x1b[0m`).includes(key), 'coloured key leaked through hideStream');
+  const r = redactor();
+  const out = r.push(`\x1b[32m${key}\x1b[0m\n`);
+  assert.ok(!out.includes(key), `coloured key leaked through the stream: ${out}`);
+  assert.ok(out.includes('[key hidden]') && out.includes('\x1b[32m'), 'colour lost or key not hidden');
+});
+
+test('a suspicious tail is NOT drained while it could still be a secret', () => {
+  const r = redactor();
+  r.push('token=abc123def456');
+  assert.equal(r.drain(), '', 'drained a tail that still looks like a secret');
+  assert.ok(r.flush().includes('[hidden]'), 'the held secret was not hidden on flush');
 });
 
 test('a delimiter-free oversized run is suppressed, never buffered forever or leaked', () => {

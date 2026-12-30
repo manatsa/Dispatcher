@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('dispatcher', {
   setupPlan: (folder) => ipcRenderer.invoke('setup-plan', folder),
   setupApply: (folder) => ipcRenderer.invoke('setup-apply', folder),
   accounts: () => ipcRenderer.invoke('accounts'),
+  board: () => ipcRenderer.invoke('board'),
+  jobLog: (id, offset) => ipcRenderer.invoke('job-log', id, offset),
   agents: (folder) => ipcRenderer.invoke('agents', folder),
   runStart: (folder, agentId) => ipcRenderer.invoke('run-start', folder, agentId),
   runInput: (id, data) => ipcRenderer.invoke('run-input', id, data),

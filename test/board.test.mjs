@@ -1,0 +1,59 @@
+import './tmp.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { cards, jobLog } from '../src/board.mjs';
+
+// A Dispatcher home with hand-written run dirs, so the board can be read without starting an agent.
+function homeWith(runs) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'board-home-'));
+  for (const [id, r] of Object.entries(runs)) {
+    const at = path.join(home, 'runs', id);
+    fs.mkdirSync(at, { recursive: true });
+    fs.writeFileSync(path.join(at, 'task.json'), r.taskJson ?? JSON.stringify({ id, task: r.task ?? 'Do a thing', project: r.project ?? '/tmp/proj', base: 'abc', branch: `dispatcher-${id}` }));
+    for (const [n, s] of (r.steps ?? []).entries()) {
+      fs.writeFileSync(path.join(at, `${n}.start`), JSON.stringify({ n, began: new Date().toISOString(), role: s.role }));
+      if (!s.running) fs.writeFileSync(path.join(at, `${n}.json`), JSON.stringify(s));
+      if (s.md !== undefined) fs.writeFileSync(path.join(at, `${n}.md`), s.md);
+    }
+  }
+  process.env.DISPATCHER_HOME = home;
+  return home;
+}
+
+test('the board lists one card per task and isolates a broken one', () => {
+  homeWith({
+    '100000-aaa': { task: 'Add a cache', project: '/tmp/shop', steps: [{ role: 'builder', worker: 'claude', ok: true, handover: 'Cache added.' }] },
+    '100001-bad': { taskJson: '{ not valid json' },
+  });
+  const list = cards();
+  assert.equal(list.length, 2);
+  const good = list.find((c) => c.id === '100000-aaa');
+  assert.equal(good.project, 'shop');
+  assert.equal(good.state, 'done');
+  assert.equal(good.title, 'Add a cache');
+  const bad = list.find((c) => c.id === '100001-bad');
+  assert.equal(bad.state, 'broken');
+  assert.ok(bad.attention, 'a broken card asks for attention');
+});
+
+test('an unreadable home is an empty board, not a throw', () => {
+  process.env.DISPATCHER_HOME = path.join(os.tmpdir(), 'board-does-not-exist-xyz');
+  assert.deepEqual(cards(), []);
+});
+
+test('jobLog returns a done step log fully, with secrets hidden', () => {
+  homeWith({ '100002-log': { steps: [{ role: 'builder', worker: 'claude', ok: true, md: 'started work\ntoken: abc123def456ghi789\ndone' }] } });
+  const r = jobLog('100002-log', 0);
+  assert.ok(!r.text.includes('abc123def456ghi789'), `leaked a secret: ${r.text}`);
+  assert.ok(r.text.includes('[hidden]'), 'secret not redacted');
+  assert.ok(r.text.includes('started work') && r.text.includes('done'), 'a done step flushes its whole log');
+  assert.ok(r.done && !r.running, 'reported as done');
+});
+
+test('jobLog on a missing task does not throw to the caller via cards isolation', () => {
+  homeWith({});
+  assert.throws(() => jobLog('nope-nope', 0)); // load() rejects an unknown id; the IPC layer catches it
+});

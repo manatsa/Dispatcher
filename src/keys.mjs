@@ -11,18 +11,45 @@ const NAMED = new RegExp(String.raw`(\b(?:Bearer|Basic)\s+|--?[\w-]{0,200}(?:key
 // a live terminal stream, so a PTY stream hides with this instead.
 export const hide = (text) => text.replace(new RegExp(KEY, 'g'), '[key hidden]').replace(new RegExp(ADDRESS, 'g'), '$1[hidden]@').replace(NAMED, '$1[hidden]');
 
-// Boundary-safe streaming redaction. The recognised secrets have no upper bound but never
-// cross a newline, and a value runs until whitespace/quote/comma, so this holds back the
-// still-growing tail of the buffer (the part a later chunk could extend into a key) and only
-// `hide`s and releases what is already delimited. On a pathological delimiter-free run past
-// `cap` it suppresses rather than leak. Use this for any stream (a PTY, a tailed log) before
-// it leaves the process; `hide`/`clean` are for a whole string you already hold.
+// An ANSI control sequence (colour, cursor move). It sits between a letter and a key in a
+// coloured stream, where `hide`'s leading \b would miss the key. For matching only, each is
+// collapsed to a NUL — a non-word char, so the boundary holds — then restored after.
+const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
+export const hideStream = (text) => {
+  const codes = [];
+  const marked = text.replace(ANSI, (s) => { codes.push(s); return '\x00'; });
+  let i = 0;
+  return hide(marked).replace(/\x00/g, () => codes[i++] ?? '');
+};
+
+// A NAMED trigger (Bearer, --api-key=, token:) that sits right before the trailing token, so
+// the two are held and released together — `hide` needs the prefix to recognise the value.
+const PREFIX = /(?:\bBearer\s+|\bBasic\s+|--?[\w-]*(?:key|token|secret|password)["']?[\s=,]+["']?|\w*(?:key|token|secret|password)["']?\s*[=:]\s*["']?)$/i;
+// Could this trailing text still be the start of a secret? Then keep holding it even when idle.
+const SUSPECT = (s) => /sk-|sk_live_|gh[pousr]_|github_pat_|xox[abprs]-|AKIA|AIza|glpat-|key|token|secret|password|bearer|basic/i.test(s) || (s.replace(ANSI, '').length >= 12 && /\d/.test(s));
+
+// Boundary-safe streaming redaction. The recognised secrets have no upper bound but a value
+// runs until whitespace, a quote, a comma, or a control char, so this releases everything up
+// to the last such delimiter (after `hideStream`) and holds only the still-growing trailing
+// token (plus any NAMED prefix before it), which a later chunk could extend into a key. On a
+// delimiter-free run past `cap` it suppresses rather than leak. `drain()` lets a caller flush
+// a stalled tail that cannot be a secret, so an interactive prompt is not held back. Use this
+// for any stream (a PTY, a tailed log); `hide`/`clean` are for a whole string you already hold.
 export function redactor(cap = 1 << 16) {
   let buf = '';
   let hush = false; // inside an oversized delimiter-free run being suppressed
-  const tail = /[^\s"',]*$/; // the trailing token that a later chunk could still grow
-  const delim = /[\s"',]/;
-  return {
+  const tail = /[^\s\x00-\x1f\x7f-\x9f"',]*$/; // the trailing token that a later chunk could still grow
+  const delim = /[\s\x00-\x1f\x7f-\x9f"',]/;
+  const flushable = () => { // the longest safe-to-release prefix of buf, and the held remainder
+    const token = tail.exec(buf)[0];
+    const pre = buf.slice(0, buf.length - token.length);
+    const pm = PREFIX.exec(pre);
+    let cut = pm ? pm.index : pre.length;
+    const open = /\x1b(\[[0-9;?]*[ -/]*)?$/.exec(buf.slice(0, cut)); // never split an ANSI sequence from the key it may precede
+    if (open) cut = open.index;
+    return cut;
+  };
+  const self = {
     push(chunk) {
       let out = '';
       if (hush) { // drop the rest of the suppressed run until a delimiter ends it
@@ -32,17 +59,20 @@ export function redactor(cap = 1 << 16) {
         hush = false;
       }
       buf += chunk;
-      const nl = buf.lastIndexOf('\n');
-      if (nl >= 0) { out += hide(buf.slice(0, nl + 1)); buf = buf.slice(nl + 1); } // a secret never crosses a newline
-      if (buf.length > cap) { // one very long line with no newline: release all but the growing tail
-        const keep = tail.exec(buf)[0];
-        if (keep.length > cap) { out += hide(buf.slice(0, buf.length - keep.length)) + '[hidden]'; buf = ''; hush = true; } // delimiter-free and huge: suppress through its end
-        else { out += hide(buf.slice(0, buf.length - keep.length)); buf = keep; }
+      const cut = flushable();
+      if (cut > 0) { out += hideStream(buf.slice(0, cut)); buf = buf.slice(cut); }
+      if (buf.length > cap) { // a delimiter-free run longer than the buffer: suppress through its end
+        out += hideStream(buf.slice(0, buf.length - Math.min(buf.length, 64))) + '[hidden]';
+        buf = '';
+        hush = true;
       }
       return out;
     },
-    flush() { const out = hush ? '' : hide(buf); buf = ''; hush = false; return out; },
+    // Release a stalled tail (e.g. a prompt with no trailing newline) unless it could be a secret.
+    drain() { if (hush || !buf || SUSPECT(buf)) return ''; const out = hideStream(buf); buf = ''; return out; },
+    flush() { const out = hush ? '' : hideStream(buf); buf = ''; hush = false; return out; },
   };
+  return self;
 }
 // Everything printed passes here: no key, no password in an address, no terminal codes, one line per value.
 export function clean(value) {
