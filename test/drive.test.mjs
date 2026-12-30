@@ -133,6 +133,18 @@ test('an ask class raises one permission, and a grant lets the job go on', async
   assert.ok(/Publish/.test(r2.stop ?? ''), `after the grant the job should run: ${JSON.stringify(r2)}`);
 });
 
+test('a job with 2+ distinct agents is a group card listing its members', async () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id: solo } = startManaged(dir, 's', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  const { id: grp } = startManaged(dir, 'g', { workflow: 'page', does: { writer: 'w', editor: 'w2' }, goal: 'x' });
+  const by = Object.fromEntries(cards().map((c) => [c.id, c]));
+  assert.equal(by[solo].group, false, 'one agent in two roles is not a group');
+  assert.equal(by[grp].group, true, 'two distinct agents should be a group');
+  assert.deepEqual(by[grp].agents.sort(), ['w', 'w2'], 'the group card should list both members');
+  assert.equal(manageOf(grp).mode, 'group', 'the overlay should record the group mode');
+  assert.equal(manageOf(solo).mode, 'workflow', 'a single-agent job stays a workflow');
+});
+
 test('denying a permission stops the job, so the driver does not re-drive it forever', async () => {
   const { dir } = rig(WRITE, REVIEW);
   const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', guard: { ask: ['spend'] } });

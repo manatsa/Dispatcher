@@ -145,6 +145,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .job-top { display: flex; align-items: center; gap: 8px; }
 .project { font-weight: 700; color: var(--text); }
 .chip { font-size: 11px; color: var(--pink); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
+.chip.group { color: var(--teal, #3fb9a6); }
 .job-title { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .job-update { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .job-update.fade { animation: xfade .32s ease; }

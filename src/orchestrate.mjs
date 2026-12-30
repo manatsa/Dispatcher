@@ -273,11 +273,18 @@ const withBudget = (b) => { const clean = {}; for (const k of ['steps', 'minutes
 
 // Start a fresh job that follows a workflow and drives itself toward a goal. `does` maps each
 // editing/reviewing role to a worker name. The overlay records the goal, budget and cap.
+// shortcut: a group (2+ agents) runs SEQUENTIALLY — the single owner serialises turns on one
+// worktree, and the reviewer-changed-files guard (run.mjs) already voids a review whose worker
+// touched the tree, so there is no mis-attribution and no concurrent clobber. The plan's advanced
+// form — advisers running CONCURRENTLY against an enforced read-only snapshot of the live working
+// state (uncommitted + untracked, taken while the writer is stopped) — is deferred to this safe
+// sequential fallback; add it only with the turn-lease and "no force-yield before process stop".
 export function startManaged(top, task, { workflow, does, goal, budget, cap = 4, guard = null }) {
   const flow = flowOf(top, workflow);
   const job = start(top, task, { flow, does });
   const h = acquire(job.id);
-  try { setManage(h, { goal: goal || task, budget: withBudget(budget), guard, caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); } finally { release(h); }
+  const mode = new Set(Object.values(does ?? {}).filter(Boolean)).size >= 2 ? 'group' : 'workflow'; // 2+ agents sharing one worktree is a group; they take turns, which the single owner already serialises
+  try { setManage(h, { goal: goal || task, budget: withBudget(budget), guard, caps: { cap }, mode, createdBy: 'desktop' }); } finally { release(h); }
   return { id: job.id, work: job.work };
 }
 

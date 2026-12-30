@@ -26,6 +26,7 @@ function card(t) {
   // The orchestration overlay: a managed job may be driving, paused, stopped, or waiting on a
   // request. It only adds to what the step records already say; it never contradicts a failure.
   const managed = isManaged(o.id);
+  const members = t.does ? [...new Set(Object.values(t.does).filter(Boolean))] : []; // the agents the job collaborates with, from the team it started with
   const drivable = managed || !!t.flow; // a workflow job can self-drive; a plain build/review cannot
   const m = managed ? manageOf(o.id) : null;
   const reqs = drivable ? requests(o.id).map((r) => ({ reqId: r.reqId, kind: r.kind, text: h(r.text).slice(0, 300), options: r.options, revision: r.revision })) : [];
@@ -62,6 +63,8 @@ function card(t) {
     managed,
     drivable,
     driving,
+    agents: members, // the distinct workers on this job
+    group: members.length >= 2, // 2+ agents collaborating on one task: a group card
     goal: m?.goal ? h(m.goal).slice(0, 300) : null,
     revision: m?.revision ?? 0,
     requests: reqs,

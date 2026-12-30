@@ -159,7 +159,7 @@ function JobCard({ job, open, onToggle, balloon }) {
       <button className="job-head" onClick={onToggle} aria-expanded={open}>
         <span className="dot" />
         <span className="job-main">
-          <span className="job-top"><span className="project">{job.project}</span>{job.worker && <span className="chip">{job.worker}</span>}</span>
+          <span className="job-top"><span className="project">{job.project}</span>{job.group ? <span className="chip group" title={`a group of ${job.agents.length}: ${job.agents.join(' + ')}`}>⛓ {job.agents.join(' + ')}</span> : job.worker && <span className="chip">{job.worker}</span>}</span>
           <span className="job-title">{job.title}</span>
           <span className={`job-update ${fade ? 'fade' : ''}`}>{job.update}</span>
         </span>
