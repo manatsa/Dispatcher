@@ -54,6 +54,50 @@ test('jobLog returns a done step log fully, with secrets hidden', () => {
   assert.ok(r.done && !r.running, 'reported as done');
 });
 
+// Read a log to the end the way the UI does: call jobLog(next) until it stops advancing.
+function readAll(id) {
+  let next = 0, text = '', file = null, guard = 0;
+  for (;;) {
+    const r = jobLog(id, next);
+    text += r.text;
+    if (r.file !== file) file = r.file;
+    if (r.next === next || (r.done && r.next >= next && !r.text)) { if (r.next === next || ++guard > 3) break; }
+    next = r.next;
+    if (++guard > 1000) break;
+  }
+  return { text };
+}
+
+test('a finished log over 64 KiB never cuts a key straddling the read window', () => {
+  const key = 'sk-STRADDLE0123456789abcdefXYZ';
+  const pad = 'filler line of ordinary words here\n'.repeat(2000); // ~70 KiB, pushes the key past 64 KiB
+  const md = `${pad}a secret ${key} sits here\nall done\n`;
+  assert.ok(Buffer.byteLength(md.slice(0, md.indexOf(key))) > 65536, 'key should land past the first 64 KiB window');
+  homeWith({ 'big-done': { steps: [{ role: 'builder', worker: 'claude', ok: true, md }] } });
+  const { text } = readAll('big-done');
+  assert.ok(!text.includes(key), 'a key straddling the window leaked');
+  assert.ok(text.includes('all done'), 'the tail after the key still shows');
+});
+
+test('an over-long single line is hidden, not cut around a key, while the step runs', () => {
+  const key = 'sk-LONGLINE9876543210zyxwvuTSR';
+  const home = homeWith({ 'big-line': { steps: [{ role: 'builder', worker: 'claude', running: true }] } });
+  const line = 'x'.repeat(65500) + key + 'y'.repeat(5000) + '\nnext line\n'; // one line far over the 64 KiB window, key at the boundary
+  fs.writeFileSync(path.join(home, 'runs', 'big-line', '0.log'), line);
+  const { text } = readAll('big-line');
+  assert.ok(!text.includes(key), 'a key inside an over-long line leaked');
+  assert.ok(/too long/.test(text), 'the skipped line was not noted');
+});
+
+test('jobLog reports the source file so the drawer resets on the .log to .md handover', () => {
+  const home = homeWith({ 'hand-over': { steps: [{ role: 'builder', worker: 'claude', running: true }] } });
+  const at = path.join(home, 'runs', 'hand-over');
+  fs.writeFileSync(path.join(at, '0.log'), 'warming up\n');
+  assert.equal(jobLog('hand-over', 0).file, 'log');
+  fs.writeFileSync(path.join(at, '0.md'), 'Here is the handover.\n');
+  assert.equal(jobLog('hand-over', 0).file, 'md', 'once a handover exists, the source switches to .md');
+});
+
 test('jobLog on a missing task does not throw to the caller via cards isolation', () => {
   homeWith({});
   assert.throws(() => jobLog('nope-nope', 0)); // load() rejects an unknown id; the IPC layer catches it

@@ -102,19 +102,33 @@ export function jobLog(id, offset = 0) {
   const base = { done: !last.running, running: !!last.running, step: n, file: which };
   if (!fs.existsSync(file)) return { text: '', next: offset, ...base };
   const CAP = 1 << 16;
-  const { buf, start, size } = chunk(file, offset, CAP);
-  const atEof = start + buf.length >= size; // read right up to the current end of file
-  const nl = buf.lastIndexOf(0x0a); // last newline as a raw byte, so UTF-8 decoding can't shift the cut
+  // Read one byte before `offset` too, so we can tell whether we are resuming mid-line (the byte
+  // before us is not a newline). That happens only after suppressing a line longer than the window:
+  // we must then drop the rest of that line, or its straddling tail could be released on its own.
+  const probe = offset > 0 ? offset - 1 : 0;
+  const got = chunk(file, probe, CAP + 1);
+  const size = got.size;
+  const rotated = offset > 0 && got.start === 0; // the file was replaced and is now shorter than `offset`
+  let data = got.buf, from = got.start, midline = false;
+  if (offset > 0 && !rotated) { midline = got.buf[0] !== 0x0a; data = got.buf.subarray(1); from = got.start + 1; }
+  if (midline) { // still inside an over-long line: drop through its end before releasing anything
+    const first = data.indexOf(0x0a);
+    if (first < 0) return { text: '', next: from + data.length, ...base };
+    data = data.subarray(first + 1); from += first + 1;
+  }
+  const atEof = from + data.length >= size; // read right up to the current end of file
+  const nl = data.lastIndexOf(0x0a); // last newline as a raw byte, so UTF-8 decoding can't shift the cut
   let emit, consumed;
   if ((last.running || !atEof) && nl < 0) {
     // No line boundary and more is still coming (or the file is longer than one read): hold the
     // partial line so a secret in it can't be cut mid-pattern. If a single line is itself longer
-    // than the read window it would stall forever, so suppress it rather than leak or hang.
-    if (buf.length >= CAP) { emit = '[hidden]\n'; consumed = buf.length; } else { emit = ''; consumed = 0; }
+    // than the read window it would stall forever, so note it and skip past it (we land mid-line,
+    // and the next read drops the remainder via the `midline` path above).
+    if (data.length >= CAP) { emit = '[a line too long to show was hidden]\n'; consumed = data.length; } else { emit = ''; consumed = 0; }
   } else if (last.running || !atEof) {
-    emit = buf.subarray(0, nl + 1).toString('utf8'); consumed = nl + 1; // release whole lines, hold the rest
+    emit = data.subarray(0, nl + 1).toString('utf8'); consumed = nl + 1; // release whole lines, hold the rest
   } else {
-    emit = buf.toString('utf8'); consumed = buf.length; // finished step, read to EOF: flush the lot
+    emit = data.toString('utf8'); consumed = data.length; // finished step, read to EOF: flush the lot
   }
-  return { text: cleanLines(emit), next: start + consumed, ...base };
+  return { text: cleanLines(emit), next: from + consumed, ...base };
 }

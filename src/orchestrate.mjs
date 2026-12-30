@@ -220,11 +220,16 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
   try { h = acquire(id); } catch (e) { return { owned: e.message }; }
   try {
     if (!admit(id, cap)) return { queued: true };
-    const picker = pick ?? pickerFor(load(id));
+    let picker;
+    // A missing or misconfigured worker is not transient: turn it into an attention card the person
+    // must resolve, rather than throwing so the 4s driver retries the same broken job forever.
+    // pickerFor only throws when a role is picked, so check every named worker up front.
+    try { const job = load(id); picker = pick ?? pickerFor(job); if (!pick) for (const role of Object.keys(job.does ?? {})) picker(role); }
+    catch (e) { if (!requests(id).length) raise(id, { kind: 'stuck', text: e.message }); return { paused: 'stuck' }; }
     return await follow(id, {
       pick: picker,
       tell,
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),
     });
-  } finally { release(h); unslot(id); }
+  } finally { unslot(id); release(h); } // free the slot while we still hold the lock, or a new owner's slot could be deleted
 }

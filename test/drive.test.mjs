@@ -1,0 +1,63 @@
+import './tmp.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { startManaged, drive, requests, blockReason } from '../src/orchestrate.mjs';
+import { cards } from '../src/board.mjs';
+import { load } from '../src/run.mjs';
+import { project } from './helpers.mjs';
+
+// A workflow a team with no code can run: lead decides, a writer writes, an editor reviews, lead publishes.
+const role = (more) => `---\nname: R\ndoes: works\n${more}---\n`;
+const PAGE = '---\nname: Page\ndoes: a\nstarts: b\ndone: c\n---\n## Agree\n- By: lead\n## Write\n- By: writer\n## Read\n- By: editor\n- Next: write, when it is wrong\n- Next: publish, when it is fine\n## Publish\n- By: lead\n- Asks: the person\n';
+const FILES = { 'factory/factory.json': '{"dispatcher":1,"name":"news"}', 'factory/roles/lead.md': role(''), 'factory/roles/writer.md': role('edits: yes\n'), 'factory/roles/editor.md': role('reviews: yes\n'), 'factory/workflows/page.md': PAGE };
+
+// A home with one stub worker `w`; each role runs a tiny node program that sees the task as argv[1].
+function rig(writer, editor, worker = 'w') {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-drive-'));
+  const as = (js) => ['-e', `const fs=require('fs');const told=process.argv[1];${js}`, '{task}'];
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: worker, command: process.execPath, run: { builder: as(writer), reviewer: as(editor) } }] }));
+  const dir = project({ ...FILES });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  process.env.DISPATCHER_HOME = home;
+  return { home, dir };
+}
+const WRITE = "fs.appendFileSync('page.txt','x');console.log('Wrote it\\nNext: read')";
+const REVIEW = "console.log(fs.readFileSync('page.txt','utf8').length<2?'Too thin\\nNext: write':'No findings\\n**Next: publish.**')";
+
+test('a managed job drives itself through the workflow and stops where a person comes in', async () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'a page on tea', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'publish a page' });
+  const r = await drive(id);
+  assert.ok(/Publish/.test(r.stop ?? ''), `did not stop at the person gate: ${JSON.stringify(r)}`);
+  const steps = load(id).steps.filter((s) => s.role !== 'person');
+  assert.deepEqual(steps.map((s) => [s.role, s.next]), [['writer', 'read'], ['editor', 'write'], ['writer', 'read'], ['editor', 'publish']]);
+
+  // Driving it again when it waits on a person takes no new step (no spawn, no token burn).
+  const before = load(id).steps.length;
+  const again = await drive(id);
+  assert.ok(/Publish/.test(again.stop ?? ''), 'a waiting job should re-report the same gate');
+  assert.equal(load(id).steps.length, before, 'a waiting job must not take another step');
+});
+
+test('a failed step leaves a card the driver skips, so it is not re-run', async () => {
+  const { dir } = rig("console.error('boom');process.exit(1)", REVIEW);
+  const { id } = startManaged(dir, 'a doomed page', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  const r = await drive(id);
+  assert.ok(r.failed, `expected a failed step: ${JSON.stringify(r)}`);
+  const card = cards().find((c) => c.id === id);
+  // The background driver skips exactly these states; a failed job must land in one of them.
+  assert.ok(['waits', 'paused', 'failed', 'end'].includes(card.state), `a failed job is state "${card.state}", which the driver would re-run`);
+});
+
+test('a missing worker becomes an attention card, not a silent retry loop', async () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'a page', { workflow: 'page', does: { writer: 'nonesuch', editor: 'w' }, goal: 'x' });
+  const r = await drive(id);
+  assert.equal(r.paused, 'stuck', `a missing worker should pause the job: ${JSON.stringify(r)}`);
+  assert.equal(requests(id).length, 1, 'no request was raised for the person to fix');
+  assert.equal(blockReason(id, load(id)), 'waiting on you', 'the loop would keep driving a stuck job');
+});

@@ -49,10 +49,14 @@ test('the package runs nothing on install and depends on nothing', () => {
   for (const k of ['preinstall', 'install', 'postinstall', 'prepare']) assert.equal(p.scripts[k], undefined);
   // No file in src/ reaches the network, ever.
   for (const f of fs.readdirSync(path.join(ROOT, 'src'))) assert.ok(!/node:(https?|net|dns|tls)|\bfetch\(/.test(read(`src/${f}`)), `${f} reaches the network`);
-  // Only the home-I/O modules write to the filesystem: base.mjs into the project (create-only),
-  // run.mjs and orchestrate.mjs into the person's own home (run dirs and the orchestration queue).
+  // Nothing unlinks, renames or truncates project files. run.mjs removes a run dir of its own.
+  // orchestrate.mjs writes the owner lock, slots, the kill flag and a job's overlay into the home;
+  // it is skipped here but pinned by target just below, so a stray project write still shows up.
+  for (const f of fs.readdirSync(path.join(ROOT, 'src'))) assert.ok(f === 'orchestrate.mjs' || !/\b(writeFile|appendFile|unlink|rm|rmdir|rename|truncate|copyFile|createWriteStream)(Sync)?\(/.test(read(`src/${f}`).replace(f === 'run.mjs' ? 'fs.rmSync(path.join(own(kind), name), { recursive: true });' : '\0', '')), f);
+  // The orchestration writes, by target: all home helpers (the temp file `t`, `lock`, `lockOf`, `slotFile`, `flag`), never a project path.
+  assert.deepEqual([...read('src/orchestrate.mjs').matchAll(/fs\.(writeFileSync|renameSync|rmSync)\((\w+)/g)].map((m) => `${m[1]} ${m[2]}`).sort(), ['renameSync t', 'rmSync flag', 'rmSync lock', 'rmSync lock', 'rmSync lockOf', 'rmSync slotFile', 'writeFileSync lock', 'writeFileSync t'].sort());
+  // One file makes files, and only with the flag that fails when one is there; run.mjs and orchestrate.mjs keep notes in the home.
   const HOMEIO = ['base.mjs', 'run.mjs', 'orchestrate.mjs'];
-  for (const f of fs.readdirSync(path.join(ROOT, 'src'))) assert.ok(HOMEIO.includes(f) || !/\b(writeFile|appendFile|unlink|rm|rmdir|rename|truncate|copyFile|createWriteStream)(Sync)?\(/.test(read(`src/${f}`)), `${f} writes files but is not a home-I/O module`);
   for (const f of fs.readdirSync(path.join(ROOT, 'src'))) assert.deepEqual([...read(`src/${f}`).matchAll(/\b(?:mkdir|openSync|open|writeSync|write)(?:Sync)?\(.*/g)].filter((m) => !HOMEIO.includes(f) && !m[0].startsWith('write(') && !(f === 'usage.mjs' && m[0] === "openSync(file, 'r');")).map((m) => m[0]), [], f);
   assert.deepEqual([...read('src/base.mjs').matchAll(/openSync\(([^)]*)\)/g)].map((m) => m[1]), ["file, 'wx'"]);
   // `run` keeps its notes in the person's home folder, with the same flag.
