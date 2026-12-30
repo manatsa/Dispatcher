@@ -35,6 +35,56 @@ function Row({ row }) {
   );
 }
 
+function Setup({ folder, onDone }) {
+  const [plan, setPlan] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [applied, setApplied] = useState(null);
+  const [error, setError] = useState(null);
+
+  async function preview() {
+    setBusy(true); setError(null);
+    try { setPlan(await api.setupPlan(folder)); }
+    catch (e) { setError(String(e.message ?? e)); }
+    finally { setBusy(false); }
+  }
+
+  async function apply() {
+    setBusy(true); setError(null);
+    try { const r = await api.setupApply(folder); setApplied(r); setPlan(null); onDone?.(); }
+    catch (e) { setError(String(e.message ?? e)); }
+    finally { setBusy(false); }
+  }
+
+  if (applied) {
+    return (
+      <div className="setup done">
+        <p><strong>{applied.done.length}</strong> new file{applied.done.length === 1 ? '' : 's'} added. Nothing changed or committed.</p>
+        {applied.done.length > 0 && <ul className="files">{applied.done.map((f) => <li key={f}><code>{f}</code></li>)}</ul>}
+        <p className="muted">Rows that pass: {applied.before} before, {applied.after} of {applied.total} now.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="setup">
+      {error && <p className="error">{error}</p>}
+      {!plan && <button className="pick" onClick={preview} disabled={busy}>{busy ? 'Reading…' : 'Set it up'}</button>}
+      {plan && (
+        <>
+          <p>These new files would be added (nothing existing is changed or deleted):</p>
+          <ul className="files">
+            {plan.files.map((x) => <li key={x.file}><code>{x.file}</code> <span className="muted">— {x.why}</span></li>)}
+          </ul>
+          <div className="actions">
+            <button className="pick" onClick={apply} disabled={busy}>{busy ? 'Adding…' : `Add ${plan.files.length} file${plan.files.length === 1 ? '' : 's'}`}</button>
+            <button onClick={() => setPlan(null)} disabled={busy}>Cancel</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const [folder, setFolder] = useState(null);
   const [result, setResult] = useState(null);
@@ -89,6 +139,12 @@ export default function App() {
           <div className="rows">
             {rows.map((r) => <Row key={r.id} row={r} />)}
           </div>
+          {!result.meets && (
+            <section className="setup-wrap">
+              <h2>Missing building blocks</h2>
+              <Setup folder={folder} onDone={() => run(folder)} />
+            </section>
+          )}
         </>
       )}
 

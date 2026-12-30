@@ -85,14 +85,44 @@ app.whenReady().then(() => {
     return folder;
   });
 
-  const readOnly = (file, fn) => async (_e, folder) => {
+  const gated = (fn) => async (_e, folder) => {
     const f = asFolder(folder);
     if (!allowed.has(f)) throw new Error('folder not picked in this session');
-    const m = await engine(file);
-    return fn(m, f);
+    return fn(f);
   };
 
-  ipcMain.handle('audit', readOnly('audit.mjs', (m, f) => m.audit(f)));
+  const runUrl = () => {
+    const pkg = JSON.parse(fs.readFileSync(join(engineDir(), 'package.json'), 'utf8'));
+    return `npx --yes github:manatsa/Dispatcher#v${pkg.version}`;
+  };
+
+  // Re-audit, then plan the missing files from fresh facts. Shared by preview and apply,
+  // so apply never trusts a stale list from the renderer.
+  async function planFor(f) {
+    const a = await engine('audit.mjs');
+    const b = await engine('base.mjs');
+    const r = a.audit(f);
+    const facts = { ...r.facts, departments: (r.departments ?? []).map((d) => d.facts.factory) };
+    const files = b.plan(f, facts, runUrl(), null);
+    return { a, b, r, files };
+  }
+
+  ipcMain.handle('audit', gated(async (f) => (await engine('audit.mjs')).audit(f)));
+  ipcMain.handle('pace', gated(async (f) => (await engine('pace.mjs')).pace(f)));
+  ipcMain.handle('goals', gated(async (f) => (await engine('goals.mjs')).goals(f)));
+
+  ipcMain.handle('setup-plan', gated(async (f) => {
+    const { r, files } = await planFor(f);
+    return { start: r.facts.start, before: r.met, total: r.rows.length, files: files.map((x) => ({ file: x.file, why: x.why })) };
+  }));
+
+  // Create-only write: base.put never overwrites an existing file. Confirmed in the UI first.
+  ipcMain.handle('setup-apply', gated(async (f) => {
+    const { a, b, r, files } = await planFor(f);
+    const { done, refused } = b.put(f, files);
+    const now = a.audit(f);
+    return { done, refused, before: r.met, after: now.met, total: now.rows.length };
+  }));
 
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
