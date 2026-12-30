@@ -85,6 +85,11 @@ export function clean(value) {
 // The same for a text of several lines, like a handover or an answer. Its tabs stay: a Makefile, or a page of Go, is another one without them.
 export const cleanLines = (text) => text.split('\n').map((l) => hide(l).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]+/g, ' ')).join('\n');
 
+// Clean a whole text, THEN keep its last `size` characters — never the other way round, so a
+// secret straddling the cut can't lose its prefix and slip through. For a handover or summary
+// that is stored and passed on, not just shown.
+export const cleanClip = (text, size) => { const c = cleanLines(text); return (c.length > size ? c.slice(c.length - size) : c).trim(); };
+
 // A value that points at a key kept elsewhere, or stands in for one: ${TOKEN}, %TOKEN%, op://vault/item, /run/secrets/x, your-key.
 const STANDS_IN = /your|example|changeme|placeholder|x{4,}/i;
 const POINTS = /[$<{%]|^[a-z][\w+.-]*:\/\/|^[/~.]|\benv\b|your|example|changeme|placeholder|x{4,}/i;

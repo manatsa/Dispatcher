@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { answerOf, canRead } from './events.mjs';
-import { clean, cleanLines as lines } from './keys.mjs';
+import { clean, cleanLines as lines, cleanClip } from './keys.mjs';
 import { git, program } from './read.mjs';
 
 export const home = () => path.resolve(process.env.DISPATCHER_HOME ?? path.join(os.homedir(), '.dispatcher'));
@@ -347,7 +347,8 @@ export async function step(run, worker, role, { mode = role, text = prompt(run, 
   const heard = worker.speaks ? answerOf(worker.speaks, reported(at('out')), run.work) : null;
   if (heard) put(at('md'), heard.done && !heard.error ? heard.final : ''); // the words of an error are the reason, never a handover
   const other = !!session && !!heard?.done && heard.session !== session; // it knows nothing of what the one before it did
-  const handover = end(at('md'), 12000);
+  // Clean the whole handover before clipping it, so a secret across the 12k cut keeps its prefix and stays hidden.
+  const handover = cleanClip(fs.existsSync(at('md')) ? fs.readFileSync(at('md'), 'utf8') : '', 12000);
   const judged = judge?.(handover, { changed: !same });
   const verdict = !judge && role === 'reviewer' ? /^verdict: (ready|not ready)\.?$/i.exec(lastLine(handover))?.[1].toLowerCase() : undefined;
   const why = r.why === 'time' ? `stopped after ${worker.minutes} minutes` : r.why === 'you' ? 'was stopped by you' : r.error ? r.error.message : r.code !== 0 ? `ended with code ${r.code ?? r.signal}${heard?.error ? `: ${line(heard.error)}` : ''}` : heard?.error ? `ended with an error: ${line(heard.error)}` : heard && !heard.done ? 'ended before it was done' : other ? 'answered in another session, so it does not remember this task'

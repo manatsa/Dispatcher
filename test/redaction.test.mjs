@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { redactor, hide, hideStream } from '../src/keys.mjs';
+import { redactor, hide, hideStream, cleanClip } from '../src/keys.mjs';
 
 const feed = (text, size) => {
   const r = redactor();
@@ -82,6 +82,16 @@ test('a delimiter-free oversized run is suppressed, never buffered forever or le
   const out = feed(huge, 4096);
   assert.ok(!out.includes('A'.repeat(1000)), 'leaked a long raw run');
   assert.ok(out.includes('[hidden]') || out.includes('[key hidden]'), 'nothing suppressed');
+});
+
+test('cleanClip hides a secret straddling the clip boundary (handover before truncation)', () => {
+  const key = 'sk-' + 'A'.repeat(40);
+  // A naive tail-then-clean would start inside the key and leak its suffix; cleanClip cleans first.
+  const text = 'x'.repeat(220) + key + 'z'.repeat(12000);
+  const out = cleanClip(text, 12000);
+  assert.ok(!out.includes(key), 'a straddling secret leaked when cleaned after the cut');
+  assert.ok(!/A{16,}/.test(out), 'leaked a raw run of the key body');
+  assert.ok(out.length <= 12000, 'clip did not bound the length');
 });
 
 test('plain text with no secret is passed through unchanged', () => {
