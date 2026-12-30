@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { home, alive } from './run.mjs';
+import { home, alive, load, workers, start } from './run.mjs';
+import { follow, flowOf } from './flow.mjs';
+import { AGENTS } from './agents.mjs';
 
 const LEASE = 30_000; // an owner must renew within this, or a dead one may be taken over
 const STALE_LOCK = 20_000; // a scheduler lock whose holder is gone this long is broken open
@@ -121,4 +123,108 @@ export function setManage({ id, gen }, patch) {
   const cur = manageOf(id) ?? { revision: 0 };
   writeAtomic(manageFile(id), { ...cur, ...patch, revision: (cur.revision ?? 0) + 1 });
   return manageOf(id);
+}
+
+// ---- per-job control a person sets from the screen (not the owner): pause, resume, stop one job ----
+const ctrlFile = (id) => dir('runs', id, 'control.json');
+export const control = (id) => readJson(ctrlFile(id)) ?? {};
+const setControl = (id, patch) => writeAtomic(ctrlFile(id), { ...control(id), ...patch, at: new Date().toISOString() });
+export const pauseJob = (id) => setControl(id, { paused: true });
+export const resumeJob = (id) => setControl(id, { paused: false });
+export const killJob = (id) => setControl(id, { stop: true });
+export const reviveJob = (id) => setControl(id, { stop: false, paused: false });
+
+// ---- requests: a question, a permission, a sign-off — each bound to the job revision it was raised at ----
+const reqFile = (id, reqId) => dir('runs', id, `req-${reqId}.json`);
+export function requests(id, { all = false } = {}) {
+  const d = dir('runs', id);
+  if (!fs.existsSync(d)) return [];
+  return fs.readdirSync(d).filter((f) => /^req-.*\.json$/.test(f)).map((f) => readJson(path.join(d, f))).filter(Boolean)
+    .filter((r) => all || !r.resolvedAt).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+}
+// Raise a request, unless an identical one of the same kind and step is already open (no duplicate balloons).
+export function raise(id, { kind, step = null, text, options = null }) {
+  const open = requests(id).find((r) => r.kind === kind && r.step === step);
+  if (open) return open;
+  const reqId = `${Date.now().toString(36)}-${crypto.randomBytes(5).toString('hex')}`;
+  const req = { reqId, kind, step, text, options, createdAt: new Date().toISOString(), revision: manageOf(id)?.revision ?? 0 };
+  writeAtomic(reqFile(id, reqId), req);
+  return req;
+}
+// Resolve one. A revision that no longer matches, or an already-resolved request, is rejected (stale answer).
+export function resolve(id, reqId, decision, revision) {
+  const f = reqFile(id, reqId);
+  const req = readJson(f);
+  if (!req) throw new Error('no such request');
+  if (req.resolvedAt) throw new Error('that request was already answered');
+  if (revision !== undefined && req.revision !== revision) throw new Error('the job has moved on since that request; look again');
+  writeAtomic(f, { ...req, decision, resolvedAt: new Date().toISOString() });
+  return { ...req, decision };
+}
+
+// ---- budget: durable step and minute totals, counting every step (planning, checks, retries) ----
+export function budgetBlock(run, m) {
+  const b = m?.budget;
+  if (!b) return null;
+  const steps = run.steps.length;
+  if (b.steps && steps >= b.steps) return `step budget reached (${steps}/${b.steps})`;
+  const mins = run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60;
+  if (b.minutes && mins >= b.minutes) return `time budget reached (${Math.round(mins)}/${b.minutes} min)`;
+  return null;
+}
+
+// Why the loop may not take another step right now — pure, so it is read the same way on screen and in the loop.
+export function blockReason(id, run) {
+  if (latched()) return 'killed';
+  const c = control(id);
+  if (c.stop) return 'stopped';
+  if (c.paused) return 'paused';
+  if (requests(id).length) return 'waiting on you';
+  return budgetBlock(run, manageOf(id));
+}
+
+// A worker for a role, from the team the job was started with. Throws if that worker is not installed here.
+export function pickerFor(job) {
+  const all = workers(AGENTS, job.work);
+  const does = job.does ?? {};
+  return (role) => {
+    const name = does[role];
+    const w = all.find((x) => x.name === name);
+    if (!w) throw new Error(`no installed worker "${name ?? '?'}" for the role "${role}"`);
+    return w;
+  };
+}
+
+// Start a fresh job that follows a workflow and drives itself toward a goal. `does` maps each
+// editing/reviewing role to a worker name. The overlay records the goal, budget and cap.
+export function startManaged(top, task, { workflow, does, goal, budget = {}, cap = 4 }) {
+  const flow = flowOf(top, workflow);
+  const job = start(top, task, { flow, does });
+  const h = acquire(job.id);
+  try { setManage(h, { goal: goal || task, budget, caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); } finally { release(h); }
+  return { id: job.id, work: job.work };
+}
+
+// Turn an existing workflow job into a self-driving one, or change its goal/budget.
+export function adopt(id, { goal, budget, cap = 4 }) {
+  const h = acquire(id);
+  try { return setManage(h, { goal, budget: budget ?? {}, caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); }
+  finally { release(h); }
+}
+
+// Drive one job as far as it can go on its own: take a step only when nothing blocks it, and stop
+// at a question, the kill switch, a pause, the budget, or the end. One owner throughout.
+export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
+  if (latched()) return { paused: 'killed' };
+  let h;
+  try { h = acquire(id); } catch (e) { return { owned: e.message }; }
+  try {
+    if (!admit(id, cap)) return { queued: true };
+    const picker = pick ?? pickerFor(load(id));
+    return await follow(id, {
+      pick: picker,
+      tell,
+      gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),
+    });
+  } finally { release(h); unslot(id); }
 }

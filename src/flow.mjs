@@ -42,6 +42,16 @@ export function flowOf(root, name) {
   return flow;
 }
 
+/** The workflows a project offers, each with the editing/reviewing roles a person assigns a worker to. For a screen that starts a job. */
+export function workflowsOf(root) {
+  const { factory } = committed(root);
+  const edits = (b) => { const r = factory.roles.get(b); return r?.edits || r?.reviews; };
+  const roles = [...factory.roles.values()].filter((r) => r.edits || r.reviews).map((r) => ({ id: r.id, reads: !r.edits }));
+  return [...factory.workTypes.entries()]
+    .filter(([, w]) => w.steps.some((s) => s.by.some(edits)))
+    .map(([id, w]) => ({ id, name: w.name ?? id, does: w.does ?? '', roles }));
+}
+
 /** Where a task stands: the step that comes next, or why it stops there. What a person said or did is a step of its own. */
 export function whereTo({ flow, steps: all }) {
   const steps = standing(all);
@@ -145,11 +155,14 @@ ${at ? `${at.next.map((n) => `Next: ${n.to}${n.when ? `   (${n.when})` : ''}`).j
 }
 
 /** Goes on until a person is needed, a step fails or the end is reached. `pick(role, reads)` gives the worker, `tell` hears of each step. */
-export async function follow(id, { pick, tell }) {
+export async function follow(id, { pick, tell, gate }) {
   for (;;) {
     const run = load(id);
     const to = whereTo(run);
     if (to.end || to.stop) return { run, ...to };
+    // An orchestrator may hold the loop between steps (kill switch, budget, a permission to ask).
+    const held = gate?.(run, to);
+    if (held) return { run, at: to.at, paused: held };
     const [role] = to.at.by;
     const reads = reading(run.flow, to.at, role);
     const worker = pick(role, reads);

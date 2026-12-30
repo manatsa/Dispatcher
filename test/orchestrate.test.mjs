@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { acquire, renew, release, ownerOf, admit, unslot, latch, latched, clearStop, withSchedLock, setManage, manageOf } from '../src/orchestrate.mjs';
+import { acquire, renew, release, ownerOf, admit, unslot, latch, latched, clearStop, withSchedLock, setManage, manageOf, raise, requests, resolve, budgetBlock, blockReason, control, pauseJob, resumeJob, killJob, drive } from '../src/orchestrate.mjs';
 
 const freshHome = () => { const h = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-')); process.env.DISPATCHER_HOME = h; fs.mkdirSync(path.join(h, 'runs', 'job-a'), { recursive: true }); return h; };
 const deadPid = 2147480000; // all but certainly not a running process
@@ -76,4 +76,55 @@ test('only the owner writes the overlay, and revision climbs', () => {
   assert.equal(setManage(h, { goal: 'ship it twice' }).revision, 2);
   assert.throws(() => setManage({ id: 'job-a', gen: 'OLD' }, { goal: 'x' }), /not the owner/);
   assert.equal(manageOf('job-a').goal, 'ship it twice');
+});
+
+test('a request is bound to the job revision; a stale or repeat answer is rejected', () => {
+  freshHome();
+  const h = acquire('job-a');
+  setManage(h, { goal: 'x' }); // revision 1
+  const req = raise('job-a', { kind: 'permission', step: 'build', text: 'write files?' });
+  assert.equal(req.revision, 1);
+  assert.equal(requests('job-a').length, 1);
+  assert.equal(raise('job-a', { kind: 'permission', step: 'build', text: 'again' }).reqId, req.reqId, 'a duplicate request was created');
+  assert.throws(() => resolve('job-a', req.reqId, 'grant', 2), /moved on/);
+  const done = resolve('job-a', req.reqId, 'grant', 1);
+  assert.equal(done.decision, 'grant');
+  assert.equal(requests('job-a').length, 0, 'a resolved request still shows as open');
+  assert.throws(() => resolve('job-a', req.reqId, 'grant', 1), /already answered/);
+});
+
+test('budgetBlock stops at the step and minute caps', () => {
+  assert.equal(budgetBlock({ steps: [{}, {}] }, { budget: { steps: 3 } }), null);
+  assert.match(budgetBlock({ steps: [{}, {}, {}] }, { budget: { steps: 3 } }), /step budget/);
+  assert.match(budgetBlock({ steps: [{ seconds: 400 }] }, { budget: { minutes: 5 } }), /time budget/);
+  assert.equal(budgetBlock({ steps: [] }, null), null);
+});
+
+test('blockReason reads kill, stop, pause, open requests and budget the same way the loop does', () => {
+  freshHome();
+  const run = { steps: [] };
+  assert.equal(blockReason('job-a', run), null);
+  pauseJob('job-a');
+  assert.equal(blockReason('job-a', run), 'paused');
+  resumeJob('job-a');
+  assert.equal(blockReason('job-a', run), null);
+  killJob('job-a');
+  assert.equal(blockReason('job-a', run), 'stopped');
+  resumeJob('job-a'); // clears paused but not stop
+  assert.equal(control('job-a').stop, true);
+  latch('x');
+  assert.equal(blockReason('job-a', run), 'killed');
+  clearStop();
+});
+
+test('drive refuses when the kill switch is latched, and when another live owner holds the job', () => {
+  const home = freshHome();
+  latch('all stop');
+  return drive('job-a').then((r) => {
+    assert.deepEqual(r, { paused: 'killed' });
+    clearStop();
+    fs.writeFileSync(path.join(home, 'runs', 'job-a', 'task.json'), JSON.stringify({ id: 'job-a', task: 't', project: '/x', base: 'b', branch: 'dispatcher-job-a' }));
+    fs.writeFileSync(path.join(home, 'runs', 'job-a', 'owner.lock'), JSON.stringify({ pid: process.pid, host: os.hostname(), up: os.uptime(), began: new Date().toISOString(), gen: 'LIVE', lease: Date.now() + 30000 }));
+    return drive('job-a').then((r2) => assert.ok(r2.owned, 'drive ran while another owner held the job'));
+  });
 });

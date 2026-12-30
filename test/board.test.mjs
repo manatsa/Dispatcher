@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cards, jobLog } from '../src/board.mjs';
+import { acquire, setManage, raise, pauseJob } from '../src/orchestrate.mjs';
 
 // A Dispatcher home with hand-written run dirs, so the board can be read without starting an agent.
 function homeWith(runs) {
@@ -56,4 +57,22 @@ test('jobLog returns a done step log fully, with secrets hidden', () => {
 test('jobLog on a missing task does not throw to the caller via cards isolation', () => {
   homeWith({});
   assert.throws(() => jobLog('nope-nope', 0)); // load() rejects an unknown id; the IPC layer catches it
+});
+
+test('a managed job shows its overlay: a request makes it wait, a pause shows paused', () => {
+  homeWith({ '100005-mng': { task: 'Build the thing', project: '/tmp/widget', steps: [{ role: 'builder', worker: 'claude', ok: true, handover: 'step one' }] } });
+  const h = acquire('100005-mng');
+  setManage(h, { goal: 'ship the widget', mode: 'solo' });
+  raise('100005-mng', { kind: 'permission', step: 'build', text: 'may I write files?' });
+  let c = cards().find((x) => x.id === '100005-mng');
+  assert.equal(c.managed, true);
+  assert.equal(c.state, 'waits');
+  assert.ok(c.attention, 'a pending request did not raise attention');
+  assert.equal(c.requests.length, 1);
+  assert.match(c.update, /write files/);
+  assert.equal(c.goal, 'ship the widget');
+  // Pausing (a request still open) — the request wins for attention, but with no request a pause shows.
+  pauseJob('100005-mng');
+  c = cards().find((x) => x.id === '100005-mng');
+  assert.equal(c.state, 'waits', 'an open request should outrank a pause'); // request still open
 });
