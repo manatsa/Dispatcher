@@ -328,9 +328,15 @@ export function note(run, record) {
 export const installed = (worker, dirs) => (dirs.every((d) => find(worker.command, d)) ? find(worker.command, dirs[0]) : stop(`${worker.command} is not installed, or is inside the project`));
 
 // `mode` is how the worker starts: one that builds, or one that only reads. In a workflow, `judge` reads its last line.
-export async function step(run, worker, role, { mode = role, text = prompt(run, role), judge, more, session } = {}) {
+export async function step(run, worker, role, { mode = role, text = prompt(run, role), judge, more, session, owner } = {}) {
   const busy = run.steps.find((s) => s.running);
   if (busy) stop(`${busy.worker} is still at work on this task, as process ${Math.abs(busy.pid)}. Wait for it, or stop that process`);
+  // A managed job is driven by one owner; only that live owner may step it, so the legacy CLI can't
+  // race a running drive. Checked here by file (no import of the orchestration layer).
+  if (fs.existsSync(path.join(run.at, 'manage.json'))) {
+    const lock = json(path.join(run.at, 'owner.lock'));
+    if (!(lock && lock.pid === process.pid && lock.gen === owner && alive(lock.pid))) stop('This job drives itself under an owner. Steer it from the dashboard, not with "run --on".');
+  }
   const file = installed(worker, [run.work, run.project]);
   const n = (run.steps.at(-1)?.n ?? 0) + 1;
   const at = (end) => path.join(run.at, `${n}.${end}`);

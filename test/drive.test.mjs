@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop } from '../src/orchestrate.mjs';
+import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, pickerFor } from '../src/orchestrate.mjs';
+import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
 import { load } from '../src/run.mjs';
 import { project } from './helpers.mjs';
@@ -79,6 +80,14 @@ test('stopping one job kills its worker and leaves others alone', async () => {
   assert.ok(killJob(id).includes(id), 'killJob did not signal the worker');
   await p;
   assert.ok(await until(() => survivors().length === 0), 'the worker survived killJob');
+});
+
+test('a managed job refuses a step that does not come from its owner (the legacy CLI path)', async () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'guarded', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  // follow() with no owner token stands in for `run --on` reaching a managed job.
+  await assert.rejects(() => follow(id, { pick: pickerFor(load(id)), tell() {} }), /owner|run --on/);
+  assert.equal(load(id).steps.filter((s) => s.role !== 'person').length, 0, 'the guarded job took a step it should have refused');
 });
 
 test('a missing worker becomes an attention card, not a silent retry loop', async () => {

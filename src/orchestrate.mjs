@@ -263,6 +263,7 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
     return await follow(id, {
       pick: picker,
       tell,
+      owner: h.gen, // only this owner may step a managed job; the guard in step() enforces it
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),
     });
   } finally { unslot(id); release(h); } // free the slot while we still hold the lock, or a new owner's slot could be deleted
