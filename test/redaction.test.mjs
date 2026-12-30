@@ -98,10 +98,12 @@ test('cleanClip hides a secret straddling the clip boundary (handover before tru
 
 test('clean and cleanLines hide a coloured key (not only the streaming path)', () => {
   const key = 'sk-ABCDEFGHIJKLMNOP1234';
-  const coloured = `\x1b[32m${key}\x1b[0m`;
-  assert.ok(!clean(coloured).includes(key), `clean leaked a coloured key: ${clean(coloured)}`);
-  assert.ok(!cleanLines(coloured).includes(key), `cleanLines leaked a coloured key: ${cleanLines(coloured)}`);
-  assert.ok(!cleanClip(coloured, 1000).includes(key), 'cleanClip leaked a coloured key');
+  for (const coloured of [`\x1b[32m${key}\x1b[0m`, `\x1b[38:2:255:0:0m${key}\x1b[0m`]) { // plain and ITU-T colon SGR
+    assert.ok(!clean(coloured).includes(key), `clean leaked a coloured key: ${clean(coloured)}`);
+    assert.ok(!cleanLines(coloured).includes(key), `cleanLines leaked a coloured key: ${cleanLines(coloured)}`);
+    assert.ok(!cleanClip(coloured, 1000).includes(key), 'cleanClip leaked a coloured key');
+    assert.ok(!(() => { const r = redactor(); return r.push(coloured) + r.flush(); })().includes(key), 'the stream leaked a coloured key');
+  }
 });
 
 test('a NAMED prefix is held across an ANSI code before its value', () => {

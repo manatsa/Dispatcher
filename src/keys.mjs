@@ -14,7 +14,7 @@ export const hide = (text) => text.replace(new RegExp(KEY, 'g'), '[key hidden]')
 // An ANSI control sequence (colour, cursor move). It sits between a letter and a key in a
 // coloured stream, where `hide`'s leading \b would miss the key. For matching only, each is
 // collapsed to a NUL — a non-word char, so the boundary holds — then restored after.
-const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
+const ANSI = /\x1b\[[0-9;:?]*[ -/]*[@-~]/g; // the colon is the ITU-T SGR form, e.g. \x1b[38:2:255:0:0m
 export const hideStream = (text) => {
   const codes = [];
   const marked = text.replace(ANSI, (s) => { codes.push(s); return '\x00'; });
@@ -33,7 +33,7 @@ const KEYWORD = /(?:\bBearer|\bBasic|["']?(?:api[-_]?key|access[-_]?token|key|to
 const AUTHORITY = /[a-z][\w+.-]{0,40}:\/\/[^\s@]{0,400}$/i;
 // The trailing token could be the start of a known key scheme (anchored, so "task"/"asks" don't match).
 const SCHEME = /^(sk[-_]|sk$|gh[pousr]?_?|github_?p?|xox[abprs]?-?|AKIA?|AIza?|glpat-?)/;
-const ANSIY = /\x1b\[[0-9;?]*[ -/]*[@-~]/y; // sticky, to walk ANSI sequences without O(n^2) slicing
+const ANSIY = /\x1b\[[0-9;:?]*[ -/]*[@-~]/y; // sticky, to walk ANSI sequences without O(n^2) slicing
 const DELIM1 = /[\s\x00-\x1f\x7f-\x9f"',]/;
 const lastTokenOf = (s) => { let i = s.length; while (i > 0 && !DELIM1.test(s[i - 1])) i -= 1; return s.slice(i); }; // backward scan, not a `*$` regex that backtracks O(n^2) on a trailing delimiter
 // Could this trailing text still be the start of a secret? Then keep holding it even when idle. A
