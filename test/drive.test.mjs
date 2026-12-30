@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, pickerFor, manageOf, resolve } from '../src/orchestrate.mjs';
+import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, pickerFor, manageOf, resolve, control } from '../src/orchestrate.mjs';
 import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
 import { load } from '../src/run.mjs';
@@ -131,6 +131,28 @@ test('an ask class raises one permission, and a grant lets the job go on', async
   resolve(id, req.reqId, 'grant', req.revision);
   const r2 = await drive(id, { pick });
   assert.ok(/Publish/.test(r2.stop ?? ''), `after the grant the job should run: ${JSON.stringify(r2)}`);
+});
+
+test('denying a permission stops the job, so the driver does not re-drive it forever', async () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', guard: { ask: ['spend'] } });
+  const base = pickerFor(load(id))('writer');
+  const pick = () => base;
+  await drive(id, { pick });
+  const req = requests(id).find((q) => q.kind === 'permission');
+  resolve(id, req.reqId, 'deny', req.revision);
+  const r = await drive(id, { pick });
+  assert.equal(r.paused, 'stopped', `a denied permission should stop the job: ${JSON.stringify(r)}`);
+  assert.equal(control(id).stop, true, 'the job was not marked stopped, so the driver would spin on it');
+  assert.ok(blockReason(id, load(id)) === 'stopped', 'blockReason should report the job stopped');
+});
+
+test('a present but unreadable overlay blocks the job instead of running it unbounded', async () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  fs.writeFileSync(path.join(process.env.DISPATCHER_HOME, 'runs', id, 'manage.json'), '{ this is not json');
+  assert.equal(manageOf(id), null, 'the corrupt overlay should not parse');
+  assert.ok(blockReason(id, load(id)), 'a job with an unreadable overlay must be blocked, not unbounded');
 });
 
 test('a missing worker becomes an attention card, not a silent retry loop', async () => {

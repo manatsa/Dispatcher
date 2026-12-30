@@ -123,7 +123,7 @@ const runnersOf = (id) => {
     let wpid; try { wpid = Number(fs.readFileSync(path.join(at, `${s.n}.pid`), 'utf8')); } catch { continue; }
     if (!wpid) continue;
     const group = process.platform === 'win32' ? wpid : -wpid; // the worker's whole process group
-    if (lives(group, { began: begun.began, up: begun.up, slack: 300_000 })) out.push({ id, wpid, group });
+    if (lives(group, { began: begun.began, up: begun.up, slack: 300_000 })) out.push({ id, wpid, began: begun.began, up: begun.up, group });
   }
   return out;
 };
@@ -131,7 +131,7 @@ const runnersOf = (id) => {
 // process group, so a test run or a server it started goes with it; it escalates to SIGKILL on its own.
 export function stopWorkers(only = null) {
   const hit = [];
-  for (const id of only ? [only] : managedIds()) for (const r of runnersOf(id)) { stopRun(r.wpid, { group: true }); hit.push(id); }
+  for (const id of only ? [only] : managedIds()) for (const r of runnersOf(id)) { stopRun(r.wpid, { group: true, began: r.began, up: r.up }); hit.push(id); } // pass the start facts so a reused pid is not killed (matters on Windows, where the group kill has no age guard)
   return [...new Set(hit)];
 }
 // Managed jobs whose worker is still alive — call after stopWorkers to report what would not stop.
@@ -210,6 +210,7 @@ export function budgetBlock(run, m) {
 // Why the loop may not take another step right now — pure, so it is read the same way on screen and in the loop.
 export function blockReason(id, run) {
   if (latched()) return 'killed';
+  if (isManaged(id) && manageOf(id) === null) return 'the job overlay is unreadable'; // present but unparsable: block rather than run unbounded and unguarded
   const c = control(id);
   if (c.stop) return 'stopped';
   if (c.paused) return 'paused';
@@ -240,11 +241,12 @@ export function guardCheck(id, worker) {
     raise(id, { kind: 'stuck', text: `"${worker.name}" can't be kept from: ${refuse.join(', ')}. Pick a worker that can, or drop these from the guardrails.` });
     return 'refused';
   }
-  const perms = requests(id, { all: true }).filter((r) => r.kind === 'permission');
+  const rev = manageOf(id)?.revision ?? 0; // an answer counts only at the revision it was given at, so changing the guardrails re-asks
+  const perms = requests(id, { all: true }).filter((r) => r.kind === 'permission' && r.revision === rev);
   const granted = new Set(perms.filter((r) => /^(grant|allow|yes)/i.test(r.decision ?? '')).flatMap((r) => r.classes ?? []));
   const ask = (guard.ask ?? []).filter((c) => mayDo(c) && !enforce.has(c) && !granted.has(c));
   if (ask.length) {
-    if (perms.some((r) => r.decision && !/^(grant|allow|yes)/i.test(r.decision) && (r.classes ?? []).some((c) => ask.includes(c)))) return 'stopped'; // a person said no
+    if (perms.some((r) => r.decision && !/^(grant|allow|yes)/i.test(r.decision) && (r.classes ?? []).some((c) => ask.includes(c)))) { setControl(id, { stop: true }); return 'stopped'; } // a person said no: stop the job so the board shows it and the driver does not re-drive it
     raise(id, { kind: 'permission', step: null, text: `Let "${worker.name}" ${ask.join(', ')}?`, options: ['grant', 'deny'], classes: ask });
     return 'waiting on you';
   }
@@ -266,7 +268,8 @@ export function pickerFor(job) {
 // A self-driving job is never unlimited by default: without a budget it would run an unbounded
 // number of steps and spend. These finite caps apply unless the person sets their own.
 export const DEFAULT_BUDGET = { steps: 40, minutes: 120 };
-const withBudget = (b) => ({ ...DEFAULT_BUDGET, ...(b ?? {}) });
+// A non-positive or non-finite steps/minutes is not "unlimited" — drop it so the default caps still apply.
+const withBudget = (b) => { const clean = {}; for (const k of ['steps', 'minutes']) { const v = (b ?? {})[k]; if (Number.isFinite(v) && v > 0) clean[k] = v; } return { ...DEFAULT_BUDGET, ...clean }; };
 
 // Start a fresh job that follows a workflow and drives itself toward a goal. `does` maps each
 // editing/reviewing role to a worker name. The overlay records the goal, budget and cap.
@@ -307,5 +310,5 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
       capMinutes: (run) => { const b = manageOf(id)?.budget; return b?.minutes ? Math.max(1, b.minutes - run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60) : undefined; },
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),
     });
-  } finally { unslot(id); release(h); } // free the slot while we still hold the lock, or a new owner's slot could be deleted
+  } finally { try { unslot(id); } finally { release(h); } } // free the slot while we still hold the lock (or a new owner's slot could be deleted), but never leak the owner lock if unslot throws
 }

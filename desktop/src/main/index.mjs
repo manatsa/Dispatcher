@@ -45,6 +45,10 @@ function killRun(id) {
   runs.delete(id);
 }
 function killAllRuns() { for (const id of [...runs.keys()]) killRun(id); }
+// Managed workers are spawned detached by the engine, not tracked in `runs`, and their wall-clock cap
+// lives in this process. On quit/close, SIGTERM them synchronously (the engine module is already
+// cached by the time any has started) so none outlives the app with its deadline gone.
+function stopManagedWorkers() { const o = mod.get('orchestrate.mjs'); if (o) try { o.stopWorkers(); } catch { /* */ } }
 
 // The background driver: every few seconds, advance each self-driving (managed) job that nothing
 // is holding. drive() owns the job while it runs and stops at a block, so this never double-drives.
@@ -103,7 +107,7 @@ function createWindow() {
     });
   }
 
-  win.on('closed', killAllRuns);
+  win.on('closed', () => { killAllRuns(); stopManagedWorkers(); });
   mainWindow = win;
   return win;
 }
@@ -269,7 +273,7 @@ app.whenReady().then(() => {
   ipcMain.handle('start-managed', gated(async (f, _e, opts) => {
     const { task, workflow, does, goal, budget, guard } = opts ?? {};
     if (typeof task !== 'string' || typeof workflow !== 'string' || !does || typeof does !== 'object') throw new Error('task, workflow and does are required');
-    const classes = (v) => Array.isArray(v) ? v.filter((c) => typeof c === 'string' && /^[a-z][a-z-]{0,20}$/.test(c)).slice(0, 12) : [];
+    const classes = (v) => { const a = Array.isArray(v) ? v : []; if (a.length > 12 || a.some((c) => typeof c !== 'string' || !/^[a-z][a-z-]{0,20}$/.test(c))) throw new Error('a guardrail class must be 1–21 lowercase letters or hyphens'); return a; };
     const guardrails = guard && typeof guard === 'object' ? { deny: classes(guard.deny), ask: classes(guard.ask) } : null;
     const r = (await orch()).startManaged(f, task.slice(0, 4000), { workflow, does, goal: typeof goal === 'string' ? goal : undefined, budget: budget && typeof budget === 'object' ? budget : {}, guard: guardrails });
     driveTick();
@@ -285,5 +289,5 @@ app.whenReady().then(() => {
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
-app.on('will-quit', () => { clearInterval(driveTimer); });
+app.on('will-quit', () => { clearInterval(driveTimer); stopManagedWorkers(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
