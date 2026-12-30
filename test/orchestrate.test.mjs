@@ -1,0 +1,79 @@
+import './tmp.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { acquire, renew, release, ownerOf, admit, unslot, latch, latched, clearStop, withSchedLock, setManage, manageOf } from '../src/orchestrate.mjs';
+
+const freshHome = () => { const h = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-')); process.env.DISPATCHER_HOME = h; fs.mkdirSync(path.join(h, 'runs', 'job-a'), { recursive: true }); return h; };
+const deadPid = 2147480000; // all but certainly not a running process
+
+test('a job has one owner; a second acquire while it is live is refused', () => {
+  freshHome();
+  const h = acquire('job-a');
+  assert.ok(h.gen, 'no generation token minted');
+  assert.throws(() => acquire('job-a'), /owned/);
+  assert.equal(renew(h), true);
+  assert.equal(release(h), true);
+  assert.equal(ownerOf('job-a'), null, 'release left the lock behind');
+  assert.doesNotThrow(() => acquire('job-a')); // free again
+});
+
+test('a dead owner with an expired lease is reclaimed, and the old handle is void', () => {
+  const home = freshHome();
+  const lock = path.join(home, 'runs', 'job-a', 'owner.lock');
+  fs.writeFileSync(lock, JSON.stringify({ pid: deadPid, host: os.hostname(), up: 1, began: new Date(Date.now() - 100000).toISOString(), gen: 'OLD', lease: Date.now() - 50000 }));
+  const old = { id: 'job-a', gen: 'OLD' };
+  const h = acquire('job-a'); // reclaims
+  assert.notEqual(h.gen, 'OLD');
+  assert.equal(renew(old), false, 'the stale handle could still renew');
+  assert.equal(release(old), false, 'the stale handle removed the new owner');
+  assert.equal(ownerOf('job-a').gen, h.gen, 'reclaim did not install the new generation');
+  // A second reclaimer that still holds the pre-reclaim view loses: the owner is now live + fresh.
+  assert.throws(() => acquire('job-a'), /owned/);
+});
+
+test('a live owner whose lease merely expired is NOT reclaimed (no two live owners)', () => {
+  const home = freshHome();
+  const lock = path.join(home, 'runs', 'job-a', 'owner.lock');
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, host: os.hostname(), up: os.uptime(), began: new Date().toISOString(), gen: 'LIVE', lease: Date.now() - 1 }));
+  assert.throws(() => acquire('job-a'), /owned/);
+});
+
+test('admission claims up to cap slots; over it a job stays queued', () => {
+  freshHome();
+  assert.equal(admit('j1', 2), true);
+  assert.equal(admit('j2', 2), true);
+  assert.equal(admit('j3', 2), false, 'cap was exceeded');
+  assert.equal(admit('j1', 2), true, 'a slot-holder re-admits idempotently');
+  assert.equal(unslot('j1'), true);
+  assert.equal(admit('j3', 2), true, 'a freed slot is reused');
+});
+
+test('the kill switch latches and clears', () => {
+  freshHome();
+  assert.equal(latched(), false);
+  latch('test');
+  assert.equal(latched(), true);
+  clearStop();
+  assert.equal(latched(), false);
+});
+
+test('the scheduler lock runs its body and is released even on throw', () => {
+  freshHome();
+  assert.equal(withSchedLock(() => 42), 42);
+  assert.throws(() => withSchedLock(() => { throw new Error('boom'); }), /boom/);
+  assert.equal(withSchedLock(() => 7), 7, 'the lock was not released after a throw');
+});
+
+test('only the owner writes the overlay, and revision climbs', () => {
+  freshHome();
+  const h = acquire('job-a');
+  const m = setManage(h, { goal: 'ship it', mode: 'solo' });
+  assert.equal(m.goal, 'ship it');
+  assert.equal(m.revision, 1);
+  assert.equal(setManage(h, { goal: 'ship it twice' }).revision, 2);
+  assert.throws(() => setManage({ id: 'job-a', gen: 'OLD' }, { goal: 'x' }), /not the owner/);
+  assert.equal(manageOf('job-a').goal, 'ship it twice');
+});
