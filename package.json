@@ -11,7 +11,7 @@
   "bugs": "https://github.com/manatsa/Dispatcher/issues",
   "keywords": ["coding-agents", "agents-md", "claude-code", "codex", "software-factory", "audit"],
   "engines": { "node": ">=18" },
-  "bin": { "dispatcher": "src/cli.mjs" },
+  "bin": { "dispatcher": "src/cli.mjs", "dispatch": "src/cli.mjs" },
   "files": ["src", "agents", "steps", "factories", "docs/factory.md", "docs/goals.md", "templates", "skills", ".claude-plugin", "STANDARD.md", "CHANGELOG.md"],
   "scripts": {
     "test": "node --test",
