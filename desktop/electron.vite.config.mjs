@@ -1,16 +1,15 @@
+import { externalizeDepsPlugin } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 
-// The engine (../src) is never bundled: main loads it at runtime by absolute path
-// (a computed dynamic import rollup leaves external), so import.meta.url keeps
-// resolving its sibling asset folders (agents/, factories/, templates/, docs/).
+// The engine (../src) is never bundled: main loads it at runtime by absolute path.
+// externalizeDepsPlugin keeps package.json deps (node-pty, a native module) external
+// so the real .node binary loads at runtime instead of being inlined by rollup.
 export default {
-  main: {},
+  main: { plugins: [externalizeDepsPlugin()] },
   preload: {
-    // Sandboxed preload must be CommonJS. The package is type:module, so a .js is ESM;
-    // emit .cjs to force CommonJS.
+    plugins: [externalizeDepsPlugin()],
+    // Sandboxed preload must be CommonJS; emit .cjs (the package is type:module).
     build: { rollupOptions: { output: { format: 'cjs', entryFileNames: 'index.cjs' } } },
   },
-  renderer: {
-    plugins: [react()],
-  },
+  renderer: { plugins: [react()] },
 };

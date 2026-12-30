@@ -2,6 +2,8 @@ import { app, BrowserWindow, ipcMain, dialog, shell, session } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import fs from 'node:fs';
+import pty from 'node-pty';
+import { asFolder, sanitizer } from './lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -23,16 +25,21 @@ async function engine(file) {
   return mod.get(file);
 }
 
-const asFolder = (v) => {
-  if (typeof v !== 'string' || v.trim() === '') throw new Error('folder must be a non-empty string');
-  const abs = resolve(v);
-  if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) throw new Error('not a folder');
-  return abs;
-};
-
 // Folders the user picked this session: an operation only runs against one of these,
 // never a raw path chosen by the renderer.
 const allowed = new Set();
+
+// Live interactive agent sessions, by id.
+const runs = new Map();
+let nextRun = 1;
+
+function killRun(id) {
+  const r = runs.get(id);
+  if (!r) return;
+  try { r.proc.kill(); } catch {}
+  runs.delete(id);
+}
+function killAllRuns() { for (const id of [...runs.keys()]) killRun(id); }
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -63,8 +70,12 @@ function createWindow() {
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL);
   else win.loadFile(join(here, '..', 'renderer', 'index.html'));
 
+  win.on('closed', killAllRuns);
+  mainWindow = win;
   return win;
 }
+
+let mainWindow = null;
 
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
@@ -85,10 +96,10 @@ app.whenReady().then(() => {
     return folder;
   });
 
-  const gated = (fn) => async (_e, folder) => {
+  const gated = (fn) => async (_e, folder, ...rest) => {
     const f = asFolder(folder);
     if (!allowed.has(f)) throw new Error('folder not picked in this session');
-    return fn(f);
+    return fn(f, _e, ...rest);
   };
 
   const runUrl = () => {
@@ -123,6 +134,48 @@ app.whenReady().then(() => {
     const now = a.audit(f);
     return { done, refused, before: r.met, after: now.met, total: now.rows.length };
   }));
+
+  // Agents installed for this folder: what the user can start here.
+  ipcMain.handle('agents', gated(async (f) => {
+    const { AGENTS } = await engine('agents.mjs');
+    const { whereIs } = await engine('run.mjs');
+    return AGENTS.map((a) => ({ id: a.id, name: a.name, command: a.command, installed: !!whereIs(a, f) }))
+      .filter((a) => a.command);
+  }));
+
+  // Start an interactive agent session in a PTY. Explicit user action only (a click in the UI).
+  ipcMain.handle('run-start', gated(async (f, _unused, agentId) => {
+    if (typeof agentId !== 'string') throw new Error('agentId must be a string');
+    const { AGENTS } = await engine('agents.mjs');
+    const { whereIs, apart } = await engine('run.mjs');
+    const { clean } = await engine('keys.mjs');
+    const agent = AGENTS.find((a) => a.id === agentId);
+    if (!agent) throw new Error('unknown agent');
+    const command = whereIs(agent, f);
+    if (!command) throw new Error(`${agent.command} is not installed`);
+    const env = apart(process.env);
+    const proc = pty.spawn(command, [], { name: 'xterm-256color', cols: 100, rows: 30, cwd: f, env });
+    const id = nextRun++;
+    const san = sanitizer(clean);
+    runs.set(id, { proc, san });
+    proc.onData((d) => { const out = san.push(d); if (out && mainWindow) mainWindow.webContents.send('run-data', { id, text: out }); });
+    proc.onExit(({ exitCode }) => {
+      const tail = san.flush();
+      if (mainWindow) { if (tail) mainWindow.webContents.send('run-data', { id, text: tail }); mainWindow.webContents.send('run-exit', { id, code: exitCode }); }
+      runs.delete(id);
+    });
+    return { id, command };
+  }));
+
+  // Accounts the person added (read-only; lives in the Dispatcher home, not a project).
+  ipcMain.handle('accounts', async () => {
+    const m = await engine('accounts.mjs');
+    return m.accounts().map((a) => ({ name: a.name, agent: a.agent, state: a.state, plan: a.plan ?? null, limits: a.limits ?? [] }));
+  });
+
+  ipcMain.handle('run-input', (_e, id, data) => { if (typeof data !== 'string') return; runs.get(id)?.proc.write(data); });
+  ipcMain.handle('run-resize', (_e, id, cols, rows) => { if (Number.isInteger(cols) && Number.isInteger(rows)) { try { runs.get(id)?.proc.resize(cols, rows); } catch {} } });
+  ipcMain.handle('run-kill', (_e, id) => killRun(id));
 
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

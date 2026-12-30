@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import '@xterm/xterm/css/xterm.css';
 
 const api = window.dispatcher;
 
-// Core states kept as-is: no collapse to a single pass/fail glyph.
 const STATE = {
   pass: { mark: '✓', label: 'holds', cls: 'pass' },
   fail: { mark: '✗', label: 'broken', cls: 'fail' },
@@ -24,10 +26,7 @@ function Row({ row }) {
       {open && ev.length > 0 && (
         <ul className="evidence">
           {ev.map((e, i) => (
-            <li key={i}>
-              {e.what}
-              {e.file && <code> {e.file}{e.line ? `:${e.line}` : ''}</code>}
-            </li>
+            <li key={i}>{e.what}{e.file && <code> {e.file}{e.line ? `:${e.line}` : ''}</code>}</li>
           ))}
         </ul>
       )}
@@ -43,16 +42,11 @@ function Setup({ folder, onDone }) {
 
   async function preview() {
     setBusy(true); setError(null);
-    try { setPlan(await api.setupPlan(folder)); }
-    catch (e) { setError(String(e.message ?? e)); }
-    finally { setBusy(false); }
+    try { setPlan(await api.setupPlan(folder)); } catch (e) { setError(String(e.message ?? e)); } finally { setBusy(false); }
   }
-
   async function apply() {
     setBusy(true); setError(null);
-    try { const r = await api.setupApply(folder); setApplied(r); setPlan(null); onDone?.(); }
-    catch (e) { setError(String(e.message ?? e)); }
-    finally { setBusy(false); }
+    try { const r = await api.setupApply(folder); setApplied(r); setPlan(null); onDone?.(); } catch (e) { setError(String(e.message ?? e)); } finally { setBusy(false); }
   }
 
   if (applied) {
@@ -64,7 +58,6 @@ function Setup({ folder, onDone }) {
       </div>
     );
   }
-
   return (
     <div className="setup">
       {error && <p className="error">{error}</p>}
@@ -72,9 +65,7 @@ function Setup({ folder, onDone }) {
       {plan && (
         <>
           <p>These new files would be added (nothing existing is changed or deleted):</p>
-          <ul className="files">
-            {plan.files.map((x) => <li key={x.file}><code>{x.file}</code> <span className="muted">— {x.why}</span></li>)}
-          </ul>
+          <ul className="files">{plan.files.map((x) => <li key={x.file}><code>{x.file}</code> <span className="muted">— {x.why}</span></li>)}</ul>
           <div className="actions">
             <button className="pick" onClick={apply} disabled={busy}>{busy ? 'Adding…' : `Add ${plan.files.length} file${plan.files.length === 1 ? '' : 's'}`}</button>
             <button onClick={() => setPlan(null)} disabled={busy}>Cancel</button>
@@ -85,72 +76,191 @@ function Setup({ folder, onDone }) {
   );
 }
 
-export default function App() {
-  const [folder, setFolder] = useState(null);
+function LookView({ folder }) {
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 
-  async function run(f) {
-    setBusy(true);
-    setError(null);
-    try {
-      setResult(await api.audit(f));
-    } catch (e) {
-      setError(String(e.message ?? e));
-      setResult(null);
-    } finally {
-      setBusy(false);
-    }
+  async function run() {
+    setBusy(true); setError(null);
+    try { setResult(await api.audit(folder)); } catch (e) { setError(String(e.message ?? e)); setResult(null); } finally { setBusy(false); }
   }
+  useEffect(() => { run(); }, [folder]);
+
+  const rows = result?.rows ?? [];
+  return (
+    <div>
+      {busy && <p className="muted">Checking…</p>}
+      {error && <p className="error">{error}</p>}
+      {result && (
+        <>
+          <div className="score"><strong>{result.met}</strong> of <strong>{rows.length}</strong> rows hold{result.meets && <span className="all-good"> · meets the standard</span>}</div>
+          <div className="rows">{rows.map((r) => <Row key={r.id} row={r} />)}</div>
+          {!result.meets && (
+            <section className="setup-wrap"><h2>Missing building blocks</h2><Setup folder={folder} onDone={run} /></section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function RunView({ folder }) {
+  const [agents, setAgents] = useState(null);
+  const [run, setRun] = useState(null);
+  const [error, setError] = useState(null);
+  const host = useRef(null);
+
+  useEffect(() => { setAgents(null); api.agents(folder).then(setAgents).catch((e) => setError(String(e.message ?? e))); }, [folder]);
+
+  async function start(agentId) {
+    setError(null);
+    try { setRun(await api.runStart(folder, agentId)); } catch (e) { setError(String(e.message ?? e)); }
+  }
+
+  useEffect(() => {
+    if (!run || !host.current) return;
+    const term = new Terminal({ convertEol: false, fontSize: 13, fontFamily: 'Menlo, monospace', theme: { background: '#17171c', foreground: '#ececf1' } });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(host.current);
+    fit.fit();
+    const offData = api.onRunData(({ id, text }) => { if (id === run.id) term.write(text); });
+    const offExit = api.onRunExit(({ id, code }) => { if (id === run.id) term.write(`\r\n\x1b[2m[session ended, code ${code}]\x1b[0m\r\n`); });
+    const onIn = term.onData((d) => api.runInput(run.id, d));
+    const onResize = () => { try { fit.fit(); api.runResize(run.id, term.cols, term.rows); } catch {} };
+    window.addEventListener('resize', onResize);
+    onResize();
+    term.focus();
+    return () => { offData(); offExit(); onIn.dispose(); window.removeEventListener('resize', onResize); api.runKill(run.id); term.dispose(); };
+  }, [run]);
+
+  if (run) {
+    return (
+      <div className="run">
+        <div className="run-bar"><code>{run.command}</code><button onClick={() => setRun(null)}>Stop session</button></div>
+        <div className="term" ref={host} />
+      </div>
+    );
+  }
+  return (
+    <div className="run-pick">
+      {error && <p className="error">{error}</p>}
+      <p className="muted">Start an agent in this project. It runs in its own terminal, right here. Only the agent you pick starts, and only now.</p>
+      {!agents ? <p className="muted">…</p> : (
+        <ul className="agent-list">
+          {agents.map((a) => (
+            <li key={a.id}>
+              <button className={a.installed ? 'pick' : ''} disabled={!a.installed} onClick={() => start(a.id)}>{a.name}</button>
+              {!a.installed && <span className="muted"> not installed ({a.command})</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function PaceView({ folder }) {
+  const [p, setP] = useState(undefined);
+  const [error, setError] = useState(null);
+  useEffect(() => { setP(undefined); api.pace(folder).then(setP).catch((e) => setError(String(e.message ?? e))); }, [folder]);
+  if (error) return <p className="error">{error}</p>;
+  if (p === undefined) return <p className="muted">…</p>;
+  if (p === null) return <p className="muted">No Git history to measure here.</p>;
+  const skip = new Set(['branch', 'last', 'partial']);
+  return (
+    <div className="kv">
+      <div><span>branch</span><code>{p.branch}</code></div>
+      {Object.entries(p).filter(([k, v]) => !skip.has(k) && (typeof v === 'number' || typeof v === 'string')).map(([k, v]) => (
+        <div key={k}><span>{k}</span><code>{typeof v === 'number' ? Math.round(v * 100) / 100 : v}</code></div>
+      ))}
+      {p.last && <div><span>last change</span><code>{new Date(p.last).toLocaleString()}</code></div>}
+      {p.partial && <div><span>note</span><code>partial history</code></div>}
+    </div>
+  );
+}
+
+function GoalsView({ folder }) {
+  const [g, setG] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => { setG(null); api.goals(folder).then(setG).catch((e) => setError(String(e.message ?? e))); }, [folder]);
+  if (error) return <p className="error">{error}</p>;
+  if (!g) return <p className="muted">…</p>;
+  if (g.length === 0) return <p className="muted">No goals yet. Name their folder as "goals" in .dispatcher.json.</p>;
+  return (
+    <div className="cards">
+      {g.map((x, i) => x.title ? (
+        <div key={i} className="card-item">
+          <strong>{x.title}</strong>{x.done && <span className="all-good"> · done</span>}
+          <div className="muted">{[x.owner && `owner ${x.owner}`, x.branch && `branch ${x.branch}`, `${x.tries} ${x.tries === 1 ? 'try' : 'tries'}`].filter(Boolean).join(' · ')}</div>
+        </div>
+      ) : (
+        <div key={i} className="card-item"><span className="mark" style={{ color: 'var(--fail)' }}>✗</span> {x.what ?? 'a goal could not be read'}{x.file && <code> {x.file}</code>}</div>
+      ))}
+    </div>
+  );
+}
+
+function AccountsView() {
+  const [a, setA] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => { api.accounts().then(setA).catch((e) => setError(String(e.message ?? e))); }, []);
+  if (error) return <p className="error">{error}</p>;
+  if (!a) return <p className="muted">…</p>;
+  if (a.length === 0) return <p className="muted">No accounts added yet. Agents sign in through their own tools.</p>;
+  return (
+    <div className="cards">
+      {a.map((x) => (
+        <div key={x.name} className="card-item">
+          <strong>{x.name}</strong> <span className="muted">{x.agent}{x.plan ? ` · ${x.plan}` : ''} · {x.state}</span>
+          {x.limits?.length > 0 && <div className="muted">{x.limits.map((l) => `${l.title}: ${Math.round(l.used)}%`).join(' · ')}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const TABS = [
+  ['look', 'Look', (f) => <LookView folder={f} />],
+  ['run', 'Run', (f) => <RunView folder={f} />],
+  ['pace', 'Pace', (f) => <PaceView folder={f} />],
+  ['goals', 'Goals', (f) => <GoalsView folder={f} />],
+  ['accounts', 'Accounts', () => <AccountsView />],
+];
+
+export default function App() {
+  const [folder, setFolder] = useState(null);
+  const [tab, setTab] = useState('look');
 
   async function pick() {
     const f = await api.pickFolder();
-    if (!f) return;
-    setFolder(f);
-    run(f);
+    if (f) setFolder(f);
   }
 
-  const rows = result?.rows ?? [];
-  const met = result?.met ?? 0;
+  const needsFolder = tab !== 'accounts';
 
   return (
     <div className="app">
       <header>
         <span className="brand">■ Dispatcher</span>
-        <button className="pick" onClick={pick} disabled={busy}>
-          {folder ? 'Open another folder' : 'Open a project folder'}
-        </button>
+        <button className="pick" onClick={pick}>{folder ? 'Open another folder' : 'Open a project folder'}</button>
         {folder && <code className="folder">{folder}</code>}
-        {folder && !busy && (
-          <button className="refresh" onClick={() => run(folder)}>Re-check</button>
-        )}
       </header>
 
-      {busy && <p className="muted">Checking…</p>}
-      {error && <p className="error">{error}</p>}
+      <nav className="tabs">
+        {TABS.map(([id, label]) => (
+          <button key={id} className={tab === id ? 'tab on' : 'tab'} onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </nav>
 
-      {result && (
-        <>
-          <div className="score">
-            <strong>{met}</strong> of <strong>{rows.length}</strong> rows hold
-            {result.meets && <span className="all-good"> · meets the standard</span>}
-          </div>
-          <div className="rows">
-            {rows.map((r) => <Row key={r.id} row={r} />)}
-          </div>
-          {!result.meets && (
-            <section className="setup-wrap">
-              <h2>Missing building blocks</h2>
-              <Setup folder={folder} onDone={() => run(folder)} />
-            </section>
-          )}
-        </>
-      )}
-
-      {!result && !busy && !error && (
-        <p className="muted empty">Open a project folder to see what works, what is broken, and what is missing. Nothing is written.</p>
-      )}
+      <main>
+        {needsFolder && !folder ? (
+          <p className="muted empty">Open a project folder to begin. Nothing is written until you confirm.</p>
+        ) : (
+          TABS.find(([id]) => id === tab)[2](folder)
+        )}
+      </main>
     </div>
   );
 }
