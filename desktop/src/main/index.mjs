@@ -1,11 +1,15 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, session } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, shell, session, protocol } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import fs from 'node:fs';
 import pty from 'node-pty';
 import { asFolder, sanitizer } from './lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+// Serve the packaged renderer over app://, not file://: Chromium blocks ES-module
+// <script> over file://, which is what left the window blank once packaged.
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }]);
 
 // Where the Dispatcher engine (src/ + its sibling asset folders) lives.
 // Packaged: resources/engine. Dev: the repo root, three up from out/main.
@@ -68,7 +72,18 @@ function createWindow() {
   });
 
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL);
-  else win.loadFile(join(here, '..', 'renderer', 'index.html'));
+  else win.loadURL('app://bundle/index.html');
+
+  // Headless smoke: prove the renderer mounted (non-blank), then quit. Off unless asked.
+  if (process.env.DISPATCHER_SELFCHECK) {
+    win.webContents.on('console-message', (_e, _l, m) => console.log('RENDERER ' + m));
+    win.webContents.on('did-fail-load', (_e, code, desc, url) => console.log(`SELFCHECK fail ${code} ${desc} ${url}`));
+    win.webContents.on('did-finish-load', async () => {
+      try { console.log('SELFCHECK rootChildren=' + await win.webContents.executeJavaScript("document.getElementById('root')?.children.length ?? -1")); }
+      catch (e) { console.log('SELFCHECK error ' + e.message); }
+      app.quit();
+    });
+  }
 
   win.on('closed', killAllRuns);
   mainWindow = win;
@@ -78,6 +93,18 @@ function createWindow() {
 let mainWindow = null;
 
 app.whenReady().then(() => {
+  // app://bundle/<path> maps to a file under the renderer folder; refuse anything outside it.
+  const rendererDir = resolve(here, '..', 'renderer');
+  const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff': 'font/woff', '.woff2': 'font/woff2' };
+  protocol.handle('app', async (req) => {
+    const rel = decodeURIComponent(new URL(req.url).pathname);
+    const file = resolve(rendererDir, '.' + (rel === '/' ? '/index.html' : rel));
+    if (file !== rendererDir && !file.startsWith(rendererDir + sep)) return new Response('forbidden', { status: 403 });
+    if (!fs.existsSync(file)) return new Response('not found', { status: 404 });
+    const type = MIME[file.slice(file.lastIndexOf('.'))] ?? 'application/octet-stream';
+    return new Response(await fs.promises.readFile(file), { headers: { 'Content-Type': type } });
+  });
+
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
     cb({
