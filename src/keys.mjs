@@ -6,7 +6,10 @@ const ADDRESS = String.raw`(:\/\/[^\/\s:@]+:)([^@\s\/$<{%][^@\s\/]*)@`;
 const VALUE = String.raw`(?![$<{%])(?=[^\s"',]{0,2000}\d)[^\s"',]{12,}`;
 const NAMED = new RegExp(String.raw`(\b(?:Bearer|Basic)\s+|--?[\w-]{0,200}(?:key|token|secret|password)["']?[\s=,]+["']?|\w{0,60}(?:key|token|secret|password)["']?\s*[=:]\s*["']?)${VALUE}`, 'gi');
 
-const hide = (text) => text.replace(new RegExp(KEY, 'g'), '[key hidden]').replace(new RegExp(ADDRESS, 'g'), '$1[hidden]@').replace(NAMED, '$1[hidden]');
+// Redact recognised secrets from a string and change nothing else (control chars, ANSI escapes
+// and all). clean() adds control-char stripping on top, which suits plain audit text but destroys
+// a live terminal stream, so a PTY stream hides with this instead.
+export const hide = (text) => text.replace(new RegExp(KEY, 'g'), '[key hidden]').replace(new RegExp(ADDRESS, 'g'), '$1[hidden]@').replace(NAMED, '$1[hidden]');
 // Everything printed passes here: no key, no password in an address, no terminal codes, one line per value.
 export function clean(value) {
   if (typeof value === 'string') return hide(value).replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ');

@@ -29,6 +29,13 @@ test('sanitizer hides a secret split across two chunks', () => {
   assert.equal(out.replaceAll('***', 'SECRETKEY'), 'aaaaSECRETKEYbbbb');
 });
 
+test('the terminal cleaner keeps ANSI escapes; the audit cleaner strips them', async () => {
+  const { hide, clean } = await import('../../src/keys.mjs');
+  const ansi = '\x1b[38;2;166;160;155mhello\x1b[0m';
+  assert.ok(hide(ansi).includes('\x1b['), 'hide must preserve ESC so the terminal renders colour, not literal [38;2..m');
+  assert.ok(!clean(ansi).includes('\x1b['), 'clean strips control chars — why the PTY stream uses hide, not clean');
+});
+
 test('sanitizer flushes everything it held', () => {
   const san = sanitizer((s) => s, 256);
   const parts = ['hello ', 'world', '!'];
