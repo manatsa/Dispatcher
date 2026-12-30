@@ -35,7 +35,11 @@ Packaging copies the engine (`src/` and its sibling asset folders) into `resourc
 - **Set it up:** preview the exact new files `setup` would add (with why), confirm, then write
   them. Create-only: nothing existing is changed, deleted, or committed. Shows rows-before vs
   rows-after.
-- Read IPC for `pace` and `goals` is wired in the main process (no UI tab yet).
+- **Run:** lists the agents installed for the folder and starts the one you pick in a real
+  terminal (node-pty + xterm.js), only on an explicit click. Output is sanitised for recognised
+  keys before it crosses IPC (with a boundary buffer for keys split across chunks); the session
+  is killed on stop and on window close.
+- **Pace / Goals / Accounts** tabs, over the matching readers.
 
 ## Architecture
 
@@ -49,9 +53,8 @@ Packaging copies the engine (`src/` and its sibling asset folders) into `resourc
 
 ## Not done yet (see the plan)
 
-- **Run agents** (interactive): needs the separate interactive launcher and process-lifecycle
-  design — core `run` is unattended (ignored stdin, output files), not a terminal backend.
-- **Accounts / teams / usage** screens.
-- **Kilo Code** agent support (core change: `agents/kilo.md` + `events.mjs` registry + fixtures).
-- `pace` / `goals` / `watch` UI tabs; secret-hiding across stream chunks for live run output.
-- Installed-app and adversarial IPC/path tests; signing (deferred: unsigned pilot).
+- **Teams** management and a **usage** tab; a `watch` UI tab.
+- Windows packaging (the `.dmg` is built here; `.exe` needs a Windows or wine build).
+- Signing: deferred, unsigned pilot. The config has a stub to flip to a cert later.
+- A live click-through on a real display (the headless build, smoke, engine-import and
+  secret-split tests pass; a human still needs to eyeball it once).
