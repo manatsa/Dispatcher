@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { startManaged, drive, requests, blockReason } from '../src/orchestrate.mjs';
+import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop } from '../src/orchestrate.mjs';
 import { cards } from '../src/board.mjs';
 import { load } from '../src/run.mjs';
 import { project } from './helpers.mjs';
@@ -51,6 +51,34 @@ test('a failed step leaves a card the driver skips, so it is not re-run', async 
   const card = cards().find((c) => c.id === id);
   // The background driver skips exactly these states; a failed job must land in one of them.
   assert.ok(['waits', 'paused', 'failed', 'end'].includes(card.state), `a failed job is state "${card.state}", which the driver would re-run`);
+});
+
+const until = async (ok, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (ok()) return true; await new Promise((r) => setTimeout(r, 40)); } return false; };
+const BLOCK = "setInterval(()=>{},1e9)"; // a worker that never finishes on its own
+
+test('the kill switch stops a running worker, and nothing survives it', async () => {
+  const { dir } = rig(BLOCK, REVIEW);
+  const { id } = startManaged(dir, 'a long page', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  const p = drive(id);
+  assert.ok(await until(() => { try { return load(id).steps.some((s) => s.running && s.pid); } catch { return false; } }), 'the worker never started');
+  const hit = latch('test');
+  assert.ok(hit.includes(id), 'latch did not signal the running job');
+  await p;
+  assert.ok(await until(() => survivors().length === 0), `a worker survived the kill switch: ${survivors()}`);
+  const last = load(id).steps.at(-1);
+  assert.ok(!last.running && !last.ok, `the killed step should be stopped and not ok, got ${JSON.stringify({ running: last.running, ok: last.ok, why: last.why })}`);
+  assert.match(last.why, /SIGTERM|SIGKILL|stopped/, `unexpected stop reason: ${last.why}`);
+  clearStop();
+});
+
+test('stopping one job kills its worker and leaves others alone', async () => {
+  const { dir } = rig(BLOCK, REVIEW);
+  const { id } = startManaged(dir, 'one job', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  const p = drive(id);
+  assert.ok(await until(() => { try { return load(id).steps.some((s) => s.running && s.pid); } catch { return false; } }), 'the worker never started');
+  assert.ok(killJob(id).includes(id), 'killJob did not signal the worker');
+  await p;
+  assert.ok(await until(() => survivors().length === 0), 'the worker survived killJob');
 });
 
 test('a missing worker becomes an attention card, not a silent retry loop', async () => {

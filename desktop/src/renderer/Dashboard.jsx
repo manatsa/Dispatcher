@@ -176,6 +176,7 @@ function JobCard({ job, open, onToggle, balloon }) {
 export default function Dashboard() {
   const [jobs, setJobs] = useState(null);
   const [stopped, setStopped] = useState(false);
+  const [survivors, setSurvivors] = useState(0);
   const [err, setErr] = useState(null);
   const [openId, setOpenId] = useState(null);
   const [showNew, setShowNew] = useState(false);
@@ -195,7 +196,7 @@ export default function Dashboard() {
         const data = await api.board();
         if (!live) return;
         const list = data.jobs ?? [];
-        setJobs(list); setStopped(!!data.stopped); setErr(null);
+        setJobs(list); setStopped(!!data.stopped); setSurvivors(data.survivors ?? 0); setErr(null);
         const now = new Set(list.filter((j) => j.attention).map((j) => j.id));
         const newly = [...now].filter((id) => !prevAttn.current.has(id));
         if (newly.length) {
@@ -237,7 +238,7 @@ export default function Dashboard() {
             ? <button className="warn" onClick={() => { setConfirmStop(false); api.stopAll(); }} onBlur={() => setConfirmStop(false)}>Really stop every job?</button>
             : <button className="warn" onClick={() => setConfirmStop(true)}>■ Stop all jobs</button>}
       </div>
-      {stopped && <p className="kill-banner">The kill switch is on. No job takes a step until you resume.</p>}
+      {stopped && <p className="kill-banner">The kill switch is on. No job takes a step until you resume.{survivors > 0 ? ` ${survivors} worker${survivors === 1 ? '' : 's'} did not stop yet — still ending.` : ''}</p>}
       {showNew && <NewJob onClose={() => setShowNew(false)} />}
       {err && <p className="error">{err}</p>}
       {!jobs && <p className="muted">…</p>}

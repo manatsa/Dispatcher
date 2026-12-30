@@ -225,8 +225,8 @@ app.whenReady().then(() => {
 
   // The job board: every `run` task across every project (read-only). Not folder-scoped.
   ipcMain.handle('board', async () => {
-    try { return { jobs: (await engine('board.mjs')).cards(), stopped: (await engine('orchestrate.mjs')).latched() }; }
-    catch { return { jobs: [], stopped: false }; }
+    try { const o = await engine('orchestrate.mjs'); return { jobs: (await engine('board.mjs')).cards(), stopped: o.latched(), survivors: o.latched() ? o.survivors().length : 0 }; }
+    catch { return { jobs: [], stopped: false, survivors: 0 }; }
   });
   ipcMain.handle('job-log', async (_e, id, offset) => {
     if (typeof id !== 'string' || !/^[\w.-]{1,120}$/.test(id)) throw new Error('bad job id');
@@ -236,7 +236,7 @@ app.whenReady().then(() => {
   });
 
   // ---- managed-job writers: control, answering, and starting a self-driving job ----
-  const jobId = (id) => { if (typeof id !== 'string' || !/^[\w.-]{1,120}$/.test(id)) throw new Error('bad job id'); return id; };
+  const jobId = (id) => { if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(id)) throw new Error('bad job id'); return id; }; // same shape as the engine's run id; no '.', so no path traversal
   const orch = () => engine('orchestrate.mjs');
   ipcMain.handle('job-pause', async (_e, id) => { (await orch()).pauseJob(jobId(id)); return { ok: true }; });
   ipcMain.handle('job-resume', async (_e, id) => { (await orch()).resumeJob(jobId(id)); driveTick(); return { ok: true }; });

@@ -26,7 +26,7 @@ export const hideStream = (text) => {
 // two are held and released together — `hide` needs the prefix to recognise the value. Every
 // quantifier is bounded, so a long delimiter-free run can't make this backtrack (it runs on each
 // push, in the desktop main process).
-const PREFIX = /(?:\bBearer\s+|\bBasic\s+|--?[\w-]{0,80}(?:key|token|secret|password)["']?[\s=,]{0,6}["']?|[\w-]{0,60}(?:key|token|secret|password)["']?\s{0,6}[=:]\s{0,6}["']?)$/i;
+const PREFIX = /(?:\bBearer\s+|\bBasic\s+|--?[\w-]{0,80}(?:key|token|secret|password)["']?[\s=,]*["']?|[\w-]{0,60}(?:key|token|secret|password)["']?\s*[=:]\s*["']?)$/i;
 // A bare keyword whose value has not arrived yet (operator still to come): hold it.
 const KEYWORD = /(?:\bBearer|\bBasic|["']?(?:api[-_]?key|access[-_]?token|key|token|secret|password|authorization)["']?)[\s:=]{0,4}$/i;
 // An address authority still being typed — scheme://[user[:pass]] with no '@' yet.
@@ -36,8 +36,10 @@ const SCHEME = /^(sk[-_]|sk$|gh[pousr]?_?|github_?p?|xox[abprs]?-?|AKIA?|AIza?|g
 const ANSIY = /\x1b\[[0-9;?]*[ -/]*[@-~]/y; // sticky, to walk ANSI sequences without O(n^2) slicing
 const DELIM1 = /[\s\x00-\x1f\x7f-\x9f"',]/;
 const lastTokenOf = (s) => { let i = s.length; while (i > 0 && !DELIM1.test(s[i - 1])) i -= 1; return s.slice(i); }; // backward scan, not a `*$` regex that backtracks O(n^2) on a trailing delimiter
-// Could this trailing text still be the start of a secret? Then keep holding it even when idle.
-const SUSPECT = (s) => { const flat = s.replace(ANSI, ''); return KEYWORD.test(flat) || AUTHORITY.test(flat) || SCHEME.test(lastTokenOf(flat)) || (flat.length >= 12 && /\d/.test(flat)); };
+// Could this trailing text still be the start of a secret? Then keep holding it even when idle. A
+// keyword or scheme ANYWHERE in the held tail means a value may still be arriving after it, so the
+// test is containment, not end-anchored: the anchored form would release `token: abc` before `def…`.
+const SUSPECT = (s) => { const flat = s.replace(ANSI, ''); return /sk-|sk_live_|gh[pousr]_|github_pat_|xox[abprs]-|AKIA|AIza|glpat-|key|token|secret|password|bearer|basic|authorization/i.test(flat) || AUTHORITY.test(flat) || SCHEME.test(lastTokenOf(flat)) || (flat.length >= 12 && /\d/.test(flat)); };
 
 // Boundary-safe streaming redaction. Recognised secrets have no upper bound but a value runs
 // until whitespace, a quote, a comma, or a control char. This releases everything up to the last

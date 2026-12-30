@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { home, alive, load, workers, start } from './run.mjs';
+import { home, alive, lives, load, workers, start, stopRun } from './run.mjs';
 import { follow, flowOf } from './flow.mjs';
 import { AGENTS } from './agents.mjs';
 
@@ -107,9 +107,43 @@ export function unslot(id, cap = 64) {
   });
 }
 
-// ---- the kill switch ----
+// ---- the kill switch: latch the flag, then stop every running worker ----
 const flag = () => dir(SLOTS, 'stop.flag');
-export function latch(why = 'stopped by hand') { fs.mkdirSync(dir(SLOTS), { recursive: true }); writeAtomic(flag(), { ...me(), why }); }
+const managedIds = () => { const r = dir('runs'); return fs.existsSync(r) ? fs.readdirSync(r).filter((id) => fs.existsSync(manageFile(id))) : []; };
+// The live WORKER of each running step of a job — the agent process itself, read from `<n>.pid`,
+// not load()'s step.pid (which is the supervisor when it is alive). Stopping must end the worker,
+// never the supervisor: on the desktop the supervisor is the app's own process. Verified with
+// lives() against the started-at facts, so a reused pid is not mistaken for the worker.
+const runnersOf = (id) => {
+  let run; try { run = load(id); } catch { return []; }
+  const out = [];
+  for (const s of run.steps.filter((x) => x.running)) {
+    const at = dir('runs', id);
+    const begun = readJson(path.join(at, `${s.n}.start`)) ?? {};
+    let wpid; try { wpid = Number(fs.readFileSync(path.join(at, `${s.n}.pid`), 'utf8')); } catch { continue; }
+    if (!wpid) continue;
+    const group = process.platform === 'win32' ? wpid : -wpid; // the worker's whole process group
+    if (lives(group, { began: begun.began, up: begun.up, slack: 300_000 })) out.push({ id, wpid, group });
+  }
+  return out;
+};
+// Signal every running worker (a whole managed job, or just one). stopRun ends the worker's whole
+// process group, so a test run or a server it started goes with it; it escalates to SIGKILL on its own.
+export function stopWorkers(only = null) {
+  const hit = [];
+  for (const id of only ? [only] : managedIds()) for (const r of runnersOf(id)) { stopRun(r.wpid, { group: true }); hit.push(id); }
+  return [...new Set(hit)];
+}
+// Managed jobs whose worker is still alive — call after stopWorkers to report what would not stop.
+export const survivors = () => managedIds().filter((id) => runnersOf(id).length > 0);
+// Latch the switch, then stop the running workers. The flag write is serialised with an in-flight
+// admission when the scheduler is free, but never waits long for it (this runs on the UI thread) and
+// always latches: a worker that slips in during the race is caught by a later stopWorkers/survivors sweep.
+export function latch(why = 'stopped by hand') {
+  fs.mkdirSync(dir(SLOTS), { recursive: true });
+  try { withSchedLock(() => writeAtomic(flag(), { ...me(), why }), { tries: 20 }); } catch { writeAtomic(flag(), { ...me(), why }); }
+  return stopWorkers();
+}
 export const latched = () => fs.existsSync(flag());
 export function clearStop() { try { fs.rmSync(flag(), { force: true }); } catch { /* */ } }
 
@@ -131,7 +165,7 @@ export const control = (id) => readJson(ctrlFile(id)) ?? {};
 const setControl = (id, patch) => writeAtomic(ctrlFile(id), { ...control(id), ...patch, at: new Date().toISOString() });
 export const pauseJob = (id) => setControl(id, { paused: true });
 export const resumeJob = (id) => setControl(id, { paused: false });
-export const killJob = (id) => setControl(id, { stop: true });
+export const killJob = (id) => { setControl(id, { stop: true }); return stopWorkers(id); };
 export const reviveJob = (id) => setControl(id, { stop: false, paused: false });
 
 // ---- requests: a question, a permission, a sign-off — each bound to the job revision it was raised at ----

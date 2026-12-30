@@ -127,6 +127,19 @@ test('an address password split on a comma is still hidden', () => {
   assert.ok(!two('https://user:pa,ss', 'word@host.com\n').includes('pa,ssword'), 'a comma-split URL password leaked');
 });
 
+test('a value that stalls mid-arrival after a keyword is held, not flushed by drain', () => {
+  for (const [a, b] of [['token: abc', '123DEF456ghij\n'], ['OPENAI_API_KEY=sk-abc', 'defGHIJKLMNOP123456\n'], ['password: abc', 'def123GHI456jkl\n'], ['Authorization: Bearer abc', '123def456ghi789\n']]) {
+    const r = redactor();
+    const out = r.push(a) + r.drain() + r.push(b) + r.flush();
+    assert.ok(!out.includes('abc123DEF456ghij') && !out.includes('abcdefGHIJKLMNOP123456') && !out.includes('abcdef123GHI456jkl') && !out.includes('abc123def456ghi789'), `drain flushed a held value: ${out}`);
+  }
+});
+
+test('a keyword far from its value (aligned output) still holds them together', () => {
+  assert.ok(!two('token:          abc123DEF456ghi789', '\n').includes('abc123DEF456ghi789'), 'a wide gap split token from its value');
+  assert.ok(!two('--api-key            abc123DEF456ghi789', '\n').includes('abc123DEF456ghi789'), 'a wide gap split the flag from its value');
+});
+
 test('a long delimiter-free run is handled fast (no catastrophic backtracking)', () => {
   const t0 = Date.now();
   const r = redactor();
