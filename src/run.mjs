@@ -328,7 +328,7 @@ export function note(run, record) {
 export const installed = (worker, dirs) => (dirs.every((d) => find(worker.command, d)) ? find(worker.command, dirs[0]) : stop(`${worker.command} is not installed, or is inside the project`));
 
 // `mode` is how the worker starts: one that builds, or one that only reads. In a workflow, `judge` reads its last line.
-export async function step(run, worker, role, { mode = role, text = prompt(run, role), judge, more, session, owner } = {}) {
+export async function step(run, worker, role, { mode = role, text = prompt(run, role), judge, more, session, owner, cap } = {}) {
   const busy = run.steps.find((s) => s.running);
   if (busy) stop(`${busy.worker} is still at work on this task, as process ${Math.abs(busy.pid)}. Wait for it, or stop that process`);
   // A managed job is driven by one owner; only that live owner may step it, so the legacy CLI can't
@@ -347,7 +347,8 @@ export async function step(run, worker, role, { mode = role, text = prompt(run, 
   const own = { ...apart(process.env), ...worker.env };
   const env = worker.push ? own : pushless(own, run.work);
   const [o, e] = [fs.openSync(at(worker.speaks ? 'out' : 'md'), 'wx', 0o600), fs.openSync(at('log'), 'wx', 0o600)];
-  const r = await finish(file, [...(session ? worker.run.resume : worker.run)[mode], ...(worker.speaks ? worker.run.events : [])].map((a) => (a === '{task}' ? text : a === '{session}' ? session : a)), { cwd: run.work, env, stdio: ['ignore', o, e] }, worker.minutes * 60000, (pid) => put(at('pid'), String(pid)));
+  const minutes = Math.min(worker.minutes, cap ?? worker.minutes); // a managed job caps a step at its remaining time budget (cap), never below the worker's own limit otherwise
+  const r = await finish(file, [...(session ? worker.run.resume : worker.run)[mode], ...(worker.speaks ? worker.run.events : [])].map((a) => (a === '{task}' ? text : a === '{session}' ? session : a)), { cwd: run.work, env, stdio: ['ignore', o, e] }, minutes * 60000, (pid) => put(at('pid'), String(pid)));
   fs.closeSync(o); fs.closeSync(e);
   const after = state(run.work, at('after'));
   const same = before !== null && before === after;
@@ -359,7 +360,7 @@ export async function step(run, worker, role, { mode = role, text = prompt(run, 
   const handover = cleanClip(fs.existsSync(at('md')) ? fs.readFileSync(at('md'), 'utf8') : '', 12000);
   const judged = judge?.(handover, { changed: !same });
   const verdict = !judge && role === 'reviewer' ? /^verdict: (ready|not ready)\.?$/i.exec(lastLine(handover))?.[1].toLowerCase() : undefined;
-  const why = r.why === 'time' ? `stopped after ${worker.minutes} minutes` : r.why === 'you' ? 'was stopped by you' : r.error ? r.error.message : r.code !== 0 ? `ended with code ${r.code ?? r.signal}${heard?.error ? `: ${line(heard.error)}` : ''}` : heard?.error ? `ended with an error: ${line(heard.error)}` : heard && !heard.done ? 'ended before it was done' : other ? 'answered in another session, so it does not remember this task'
+  const why = r.why === 'time' ? `stopped after ${minutes} minutes` : r.why === 'you' ? 'was stopped by you' : r.error ? r.error.message : r.code !== 0 ? `ended with code ${r.code ?? r.signal}${heard?.error ? `: ${line(heard.error)}` : ''}` : heard?.error ? `ended with an error: ${line(heard.error)}` : heard && !heard.done ? 'ended before it was done' : other ? 'answered in another session, so it does not remember this task'
     : mode === 'reviewer' && !same ? (before && after ? 'the reviewer changed files, so this review does not count' : 'Git could not compare the files, so this review does not count')
       : !handover ? 'said nothing at the end' : judge ? judged.why ?? '' : role === 'reviewer' && !verdict ? 'the review ended without a verdict' : '';
   const done = { n, worker: worker.name, role, agent: worker.agent, ...(heard?.session && worker.run.resume && !other ? { session: heard.session } : {}), ...more, ok: !why, why, verdict, ...(why ? {} : judged), changed: !same, seconds: Math.round((Date.now() - began) / 1000), began: new Date(began).toISOString(), handover };

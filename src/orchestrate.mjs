@@ -229,20 +229,25 @@ export function pickerFor(job) {
   };
 }
 
+// A self-driving job is never unlimited by default: without a budget it would run an unbounded
+// number of steps and spend. These finite caps apply unless the person sets their own.
+export const DEFAULT_BUDGET = { steps: 40, minutes: 120 };
+const withBudget = (b) => ({ ...DEFAULT_BUDGET, ...(b ?? {}) });
+
 // Start a fresh job that follows a workflow and drives itself toward a goal. `does` maps each
 // editing/reviewing role to a worker name. The overlay records the goal, budget and cap.
-export function startManaged(top, task, { workflow, does, goal, budget = {}, cap = 4 }) {
+export function startManaged(top, task, { workflow, does, goal, budget, cap = 4 }) {
   const flow = flowOf(top, workflow);
   const job = start(top, task, { flow, does });
   const h = acquire(job.id);
-  try { setManage(h, { goal: goal || task, budget, caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); } finally { release(h); }
+  try { setManage(h, { goal: goal || task, budget: withBudget(budget), caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); } finally { release(h); }
   return { id: job.id, work: job.work };
 }
 
 // Turn an existing workflow job into a self-driving one, or change its goal/budget.
 export function adopt(id, { goal, budget, cap = 4 }) {
   const h = acquire(id);
-  try { return setManage(h, { goal, budget: budget ?? {}, caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); }
+  try { return setManage(h, { goal, budget: withBudget(budget), caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); }
   finally { release(h); }
 }
 
@@ -264,6 +269,7 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
       pick: picker,
       tell,
       owner: h.gen, // only this owner may step a managed job; the guard in step() enforces it
+      capMinutes: (run) => { const b = manageOf(id)?.budget; return b?.minutes ? Math.max(1, b.minutes - run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60) : undefined; },
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),
     });
   } finally { unslot(id); release(h); } // free the slot while we still hold the lock, or a new owner's slot could be deleted

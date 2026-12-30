@@ -155,7 +155,7 @@ ${at ? `${at.next.map((n) => `Next: ${n.to}${n.when ? `   (${n.when})` : ''}`).j
 }
 
 /** Goes on until a person is needed, a step fails or the end is reached. `pick(role, reads)` gives the worker, `tell` hears of each step. */
-export async function follow(id, { pick, tell, gate, owner }) {
+export async function follow(id, { pick, tell, gate, owner, capMinutes }) {
   for (;;) {
     const run = load(id);
     const to = whereTo(run);
@@ -167,7 +167,7 @@ export async function follow(id, { pick, tell, gate, owner }) {
     const reads = reading(run.flow, to.at, role);
     const worker = pick(role, reads);
     tell({ worker, role, at: to.at });
-    const s = await step(run, worker, role, { mode: reads ? 'reviewer' : 'builder', text: words(run, to.at, role), judge: way(to.at), more: { step: to.at.id, reads }, owner });
+    const s = await step(run, worker, role, { mode: reads ? 'reviewer' : 'builder', text: words(run, to.at, role), judge: way(to.at), more: { step: to.at.id, reads }, owner, cap: capMinutes?.(run) });
     tell({ worker, role, at: to.at, done: s });
     if (!s.ok) return { run: load(id), at: to.at, failed: s, reads };
   }

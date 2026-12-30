@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, pickerFor } from '../src/orchestrate.mjs';
+import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, pickerFor, manageOf } from '../src/orchestrate.mjs';
 import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
 import { load } from '../src/run.mjs';
@@ -88,6 +88,16 @@ test('a managed job refuses a step that does not come from its owner (the legacy
   // follow() with no owner token stands in for `run --on` reaching a managed job.
   await assert.rejects(() => follow(id, { pick: pickerFor(load(id)), tell() {} }), /owner|run --on/);
   assert.equal(load(id).steps.filter((s) => s.role !== 'person').length, 0, 'the guarded job took a step it should have refused');
+});
+
+test('a managed job is never unlimited: it gets a finite default budget, overridable', () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const a = startManaged(dir, 'default', { workflow: 'page', does: { writer: 'w', editor: 'w' } });
+  const b = manageOf(a.id).budget;
+  assert.ok(b.steps > 0 && b.minutes > 0, `a blank budget stayed unlimited: ${JSON.stringify(b)}`);
+  const c = startManaged(dir, 'custom', { workflow: 'page', does: { writer: 'w', editor: 'w' }, budget: { steps: 3 } });
+  assert.equal(manageOf(c.id).budget.steps, 3, 'an explicit step budget was lost');
+  assert.ok(manageOf(c.id).budget.minutes > 0, 'the default minutes should remain when only steps are set');
 });
 
 test('a missing worker becomes an attention card, not a silent retry loop', async () => {
