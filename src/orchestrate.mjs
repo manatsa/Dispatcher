@@ -177,11 +177,11 @@ export function requests(id, { all = false } = {}) {
     .filter((r) => all || !r.resolvedAt).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
 }
 // Raise a request, unless an identical one of the same kind and step is already open (no duplicate balloons).
-export function raise(id, { kind, step = null, text, options = null }) {
+export function raise(id, { kind, step = null, text, options = null, classes = null }) {
   const open = requests(id).find((r) => r.kind === kind && r.step === step);
   if (open) return open;
   const reqId = `${Date.now().toString(36)}-${crypto.randomBytes(5).toString('hex')}`;
-  const req = { reqId, kind, step, text, options, createdAt: new Date().toISOString(), revision: manageOf(id)?.revision ?? 0 };
+  const req = { reqId, kind, step, text, options, classes, createdAt: new Date().toISOString(), revision: manageOf(id)?.revision ?? 0 };
   writeAtomic(reqFile(id, reqId), req);
   return req;
 }
@@ -217,6 +217,40 @@ export function blockReason(id, run) {
   return budgetBlock(run, manageOf(id));
 }
 
+// ---- the permission boundary ----
+// A job may carry guardrails over action classes: { deny:[], ask:[] }. The classes are opaque
+// strings — software names them (push, delete, network, install, spend) in its factory, not here.
+// A worker declares what it can do (`can`, unknown => it might do anything restricted) and what it
+// can be kept from at launch (`enforce`). Because step() launches a whole invocation with no
+// per-action interceptor, a denied class the worker cannot be kept from is refused EVEN AFTER a
+// grant — approving one class never licenses another, and no grant overrides a deny. An `ask` class
+// raises one blocking permission request; a grant records the classes it covered.
+// shortcut: worker.can/worker.enforce are not yet filled from each agent's docs (agents/<id>.md),
+// so today every real worker is treated as enforcing nothing — guardrails refuse or ask, never
+// silently allow. Populate the adapter from verified agent docs to let a sandboxed worker run a
+// restricted class without a prompt.
+export function guardCheck(id, worker) {
+  const guard = manageOf(id)?.guard;
+  if (!guard) return null;
+  const enforce = new Set(worker.enforce ?? []);
+  const can = worker.can ? new Set(worker.can) : null; // null: unknown footprint, so assume it could do any restricted class
+  const mayDo = (c) => !can || can.has(c);
+  const refuse = (guard.deny ?? []).filter((c) => mayDo(c) && !enforce.has(c));
+  if (refuse.length) {
+    raise(id, { kind: 'stuck', text: `"${worker.name}" can't be kept from: ${refuse.join(', ')}. Pick a worker that can, or drop these from the guardrails.` });
+    return 'refused';
+  }
+  const perms = requests(id, { all: true }).filter((r) => r.kind === 'permission');
+  const granted = new Set(perms.filter((r) => /^(grant|allow|yes)/i.test(r.decision ?? '')).flatMap((r) => r.classes ?? []));
+  const ask = (guard.ask ?? []).filter((c) => mayDo(c) && !enforce.has(c) && !granted.has(c));
+  if (ask.length) {
+    if (perms.some((r) => r.decision && !/^(grant|allow|yes)/i.test(r.decision) && (r.classes ?? []).some((c) => ask.includes(c)))) return 'stopped'; // a person said no
+    raise(id, { kind: 'permission', step: null, text: `Let "${worker.name}" ${ask.join(', ')}?`, options: ['grant', 'deny'], classes: ask });
+    return 'waiting on you';
+  }
+  return null;
+}
+
 // A worker for a role, from the team the job was started with. Throws if that worker is not installed here.
 export function pickerFor(job) {
   const all = workers(AGENTS, job.work);
@@ -236,18 +270,18 @@ const withBudget = (b) => ({ ...DEFAULT_BUDGET, ...(b ?? {}) });
 
 // Start a fresh job that follows a workflow and drives itself toward a goal. `does` maps each
 // editing/reviewing role to a worker name. The overlay records the goal, budget and cap.
-export function startManaged(top, task, { workflow, does, goal, budget, cap = 4 }) {
+export function startManaged(top, task, { workflow, does, goal, budget, cap = 4, guard = null }) {
   const flow = flowOf(top, workflow);
   const job = start(top, task, { flow, does });
   const h = acquire(job.id);
-  try { setManage(h, { goal: goal || task, budget: withBudget(budget), caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); } finally { release(h); }
+  try { setManage(h, { goal: goal || task, budget: withBudget(budget), guard, caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); } finally { release(h); }
   return { id: job.id, work: job.work };
 }
 
-// Turn an existing workflow job into a self-driving one, or change its goal/budget.
-export function adopt(id, { goal, budget, cap = 4 }) {
+// Turn an existing workflow job into a self-driving one, or change its goal/budget/guardrails.
+export function adopt(id, { goal, budget, cap = 4, guard }) {
   const h = acquire(id);
-  try { return setManage(h, { goal, budget: withBudget(budget), caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); }
+  try { return setManage(h, { goal, budget: withBudget(budget), ...(guard === undefined ? {} : { guard }), caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); }
   finally { release(h); }
 }
 
@@ -269,6 +303,7 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
       pick: picker,
       tell,
       owner: h.gen, // only this owner may step a managed job; the guard in step() enforces it
+      permit: (worker) => guardCheck(id, worker), // refuse or ask on the job's guardrails before the worker runs
       capMinutes: (run) => { const b = manageOf(id)?.budget; return b?.minutes ? Math.max(1, b.minutes - run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60) : undefined; },
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),
     });

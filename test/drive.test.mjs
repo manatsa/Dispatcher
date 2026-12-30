@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, pickerFor, manageOf } from '../src/orchestrate.mjs';
+import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, pickerFor, manageOf, resolve } from '../src/orchestrate.mjs';
 import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
 import { load } from '../src/run.mjs';
@@ -98,6 +98,39 @@ test('a managed job is never unlimited: it gets a finite default budget, overrid
   const c = startManaged(dir, 'custom', { workflow: 'page', does: { writer: 'w', editor: 'w' }, budget: { steps: 3 } });
   assert.equal(manageOf(c.id).budget.steps, 3, 'an explicit step budget was lost');
   assert.ok(manageOf(c.id).budget.minutes > 0, 'the default minutes should remain when only steps are set');
+});
+
+test('a denied class the worker cannot be kept from refuses the job, even unasked', async () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', guard: { deny: ['push'] } });
+  const base = pickerFor(load(id))('writer'); // a runnable worker with no declared enforcement
+  const r = await drive(id, { pick: () => base });
+  assert.equal(r.paused, 'refused', `a worker that cannot be kept from a denied class should be refused: ${JSON.stringify(r)}`);
+  assert.equal(load(id).steps.filter((s) => s.role !== 'person').length, 0, 'a refused job must take no step');
+  assert.ok(requests(id).some((q) => q.kind === 'stuck'), 'the refusal was not surfaced to the person');
+});
+
+test('a worker that can be kept from the denied class is allowed to run', async () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', guard: { deny: ['push'] } });
+  const base = pickerFor(load(id))('writer');
+  const r = await drive(id, { pick: () => ({ ...base, enforce: ['push'] }) });
+  assert.ok(/Publish/.test(r.stop ?? ''), `an enforceable worker should run to the person gate: ${JSON.stringify(r)}`);
+});
+
+test('an ask class raises one permission, and a grant lets the job go on', async () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', guard: { ask: ['spend'] } });
+  const base = pickerFor(load(id))('writer');
+  const pick = () => base;
+  const r1 = await drive(id, { pick });
+  assert.equal(r1.paused, 'waiting on you', `an ask class should pause for a yes: ${JSON.stringify(r1)}`);
+  assert.equal(load(id).steps.filter((s) => s.role !== 'person').length, 0, 'no step before the person grants it');
+  const req = requests(id).find((q) => q.kind === 'permission');
+  assert.ok(req && (req.classes ?? []).includes('spend'), 'the permission did not name the class asked');
+  resolve(id, req.reqId, 'grant', req.revision);
+  const r2 = await drive(id, { pick });
+  assert.ok(/Publish/.test(r2.stop ?? ''), `after the grant the job should run: ${JSON.stringify(r2)}`);
 });
 
 test('a missing worker becomes an attention card, not a silent retry loop', async () => {

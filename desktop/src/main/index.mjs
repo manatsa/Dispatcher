@@ -54,7 +54,7 @@ async function driveTick() {
   if (!mainWindow) return;
   let orch; let cards;
   try { orch = await engine('orchestrate.mjs'); cards = (await engine('board.mjs')).cards(); } catch { return; }
-  if (orch.latched()) return; // the kill switch stops all dispatch
+  if (orch.latched()) { try { orch.stopWorkers(); } catch { /* */ } return; } // kill switch: dispatch nothing, and re-sweep any worker that slipped in during the latch race
   for (const c of cards) {
     if (!c.managed || driving.has(c.id)) continue;
     if (c.driving || ['waits', 'paused', 'failed', 'end'].includes(c.state)) continue;
@@ -267,9 +267,11 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('workflows', gated(async (f) => (await engine('flow.mjs')).workflowsOf(f)));
   ipcMain.handle('start-managed', gated(async (f, _e, opts) => {
-    const { task, workflow, does, goal, budget } = opts ?? {};
+    const { task, workflow, does, goal, budget, guard } = opts ?? {};
     if (typeof task !== 'string' || typeof workflow !== 'string' || !does || typeof does !== 'object') throw new Error('task, workflow and does are required');
-    const r = (await orch()).startManaged(f, task.slice(0, 4000), { workflow, does, goal: typeof goal === 'string' ? goal : undefined, budget: budget && typeof budget === 'object' ? budget : {} });
+    const classes = (v) => Array.isArray(v) ? v.filter((c) => typeof c === 'string' && /^[a-z][a-z-]{0,20}$/.test(c)).slice(0, 12) : [];
+    const guardrails = guard && typeof guard === 'object' ? { deny: classes(guard.deny), ask: classes(guard.ask) } : null;
+    const r = (await orch()).startManaged(f, task.slice(0, 4000), { workflow, does, goal: typeof goal === 'string' ? goal : undefined, budget: budget && typeof budget === 'object' ? budget : {}, guard: guardrails });
     driveTick();
     return r;
   }));

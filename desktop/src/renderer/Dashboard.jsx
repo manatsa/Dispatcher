@@ -271,6 +271,8 @@ function NewJob({ onClose }) {
   const [goal, setGoal] = useState('');
   const [does, setDoes] = useState({});
   const [steps, setSteps] = useState('');
+  const [deny, setDeny] = useState('');
+  const [ask, setAsk] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
 
@@ -291,7 +293,9 @@ function NewJob({ onClose }) {
     setErr(null); setBusy(true);
     try {
       const budget = steps.trim() && Number(steps) > 0 ? { steps: Number(steps) } : {};
-      await api.startManaged(folder, { task: task.trim(), workflow: wf, does, goal: goal.trim(), budget });
+      const classes = (s) => s.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean);
+      const guard = deny.trim() || ask.trim() ? { deny: classes(deny), ask: classes(ask) } : null;
+      await api.startManaged(folder, { task: task.trim(), workflow: wf, does, goal: goal.trim(), budget, guard });
       onClose();
     } catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
   };
@@ -321,6 +325,8 @@ function NewJob({ onClose }) {
                 </label>
               ))}
               <label>Step budget <span className="muted">(optional)</span><input value={steps} onChange={(e) => setSteps(e.target.value.replace(/\D/g, ''))} placeholder="e.g. 20" /></label>
+              <label>Never allow <span className="muted">(comma-separated, e.g. push, delete)</span><input value={deny} onChange={(e) => setDeny(e.target.value)} placeholder="optional" /></label>
+              <label>Ask me first <span className="muted">(e.g. spend, network)</span><input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="optional" /></label>
               <button className="pick" disabled={!ready || busy} onClick={start}>{busy ? 'Starting…' : 'Start it driving'}</button>
             </>
           )}
