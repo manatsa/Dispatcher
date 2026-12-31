@@ -24,9 +24,20 @@
   "build": {
     "appId": "zw.co.acad.dispatcher",
     "productName": "Dispatcher",
-    "directories": { "buildResources": "build" },
-    "mac": { "icon": "build/icon.icns", "category": "public.app-category.developer-tools" },
-    "win": { "icon": "build/icon.png" },
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["out/**"],
+    "extraResources": [
+      { "from": "../src", "to": "engine/src" },
+      { "from": "../agents", "to": "engine/agents" },
+      { "from": "../factories", "to": "engine/factories" },
+      { "from": "../templates", "to": "engine/templates" },
+      { "from": "../steps", "to": "engine/steps" },
+      { "from": "../docs", "to": "engine/docs" },
+      { "from": "../STANDARD.md", "to": "engine/STANDARD.md" }
+    ],
+    "asarUnpack": ["**/*.node", "node_modules/node-pty/**"],
+    "mac": { "icon": "build/icon.icns", "category": "public.app-category.developer-tools", "target": "dmg", "identity": null },
+    "win": { "icon": "build/icon.png", "target": "nsis" },
     "linux": { "icon": "build/icon.png", "category": "Development" }
   },
   "dependencies": {
