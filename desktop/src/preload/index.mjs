@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 // Allow-listed, typed bridge. The renderer gets exactly these calls, nothing else.
 contextBridge.exposeInMainWorld('dispatcher', {
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
+  prefsGet: () => ipcRenderer.invoke('prefs-get'),
+  prefsSet: (key, value) => ipcRenderer.invoke('prefs-set', key, value),
   audit: (folder) => ipcRenderer.invoke('audit', folder),
   pace: (folder) => ipcRenderer.invoke('pace', folder),
   goals: (folder) => ipcRenderer.invoke('goals', folder),

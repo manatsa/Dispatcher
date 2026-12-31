@@ -4,6 +4,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 import fs from 'node:fs';
 import pty from 'node-pty';
 import { asFolder } from './lib.mjs';
+import { readPrefs, setPref } from './prefs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -73,7 +74,7 @@ function createWindow() {
     width: 1100,
     height: 760,
     show: false,
-    backgroundColor: '#17171c',
+    backgroundColor: '#0f1511',
     ...(fs.existsSync(ICON) ? { icon: ICON } : {}),
     webPreferences: {
       sandbox: true,
@@ -146,6 +147,9 @@ app.whenReady().then(() => {
     allowed.add(folder);
     return folder;
   });
+
+  ipcMain.handle('prefs-get', async () => readPrefs());
+  ipcMain.handle('prefs-set', async (_e, key, value) => setPref(key, value));
 
   const gated = (fn) => async (_e, folder, ...rest) => {
     const f = asFolder(folder);

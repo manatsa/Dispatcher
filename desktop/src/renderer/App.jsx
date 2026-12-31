@@ -121,7 +121,8 @@ function RunView({ folder }) {
 
   useEffect(() => {
     if (!run || !host.current) return;
-    const term = new Terminal({ convertEol: false, fontSize: 13, fontFamily: 'Menlo, monospace', theme: { background: '#17171c', foreground: '#ececf1' } });
+    const css = getComputedStyle(document.documentElement);
+    const term = new Terminal({ convertEol: false, fontSize: 13, fontFamily: 'Menlo, monospace', theme: { background: css.getPropertyValue('--bg').trim() || '#0f1511', foreground: css.getPropertyValue('--text').trim() || '#e9f3ec' } });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host.current);
@@ -231,9 +232,15 @@ const TABS = [
   ['accounts', 'Accounts', () => <AccountsView />],
 ];
 
+const THEME_ORDER = ['green', 'pink', 'dark'];
+
 export default function App() {
   const [folder, setFolder] = useState(null);
   const [tab, setTab] = useState('dashboard');
+  const [theme, setTheme] = useState('green');
+  useEffect(() => { api.prefsGet().then((p) => setTheme(p.theme)).catch(() => {}); }, []);
+  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  const cycleTheme = () => { const t = THEME_ORDER[(THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length]; setTheme(t); api.prefsSet('theme', t).catch(() => {}); };
 
   async function pick() {
     const f = await api.pickFolder();
@@ -247,18 +254,20 @@ export default function App() {
       <header>
         <span className="brand">
           <svg className="brand-mark" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-            <circle cx="12" cy="12" r="11" fill="#1a0e22" />
-            <g stroke="#ff5fb0" strokeOpacity="0.5" strokeWidth="1"><line x1="12" y1="12" x2="12" y2="5" /><line x1="12" y1="12" x2="18" y2="15.5" /></g>
-            <g stroke="#7cf2ff" strokeOpacity="0.5" strokeWidth="1"><line x1="12" y1="12" x2="6" y2="15.5" /></g>
-            <circle cx="12" cy="5" r="2.2" fill="#ff5fb0" />
-            <circle cx="18" cy="15.5" r="1.9" fill="#c13be8" />
-            <circle cx="6" cy="15.5" r="1.9" fill="#5a8bff" />
-            <circle cx="12" cy="12" r="3.4" fill="#ff86c9" />
+            <circle cx="12" cy="12" r="11" fill="#06130c" />
+            <g stroke="#2bd47e" strokeOpacity="0.5" strokeWidth="1"><line x1="12" y1="12" x2="12" y2="5" /><line x1="12" y1="12" x2="18" y2="15.5" /></g>
+            <g stroke="#7ce0a6" strokeOpacity="0.5" strokeWidth="1"><line x1="12" y1="12" x2="6" y2="15.5" /></g>
+            <circle cx="12" cy="5" r="2.2" fill="#2bd47e" />
+            <circle cx="18" cy="15.5" r="1.9" fill="#19a85f" />
+            <circle cx="6" cy="15.5" r="1.9" fill="#5cf0a0" />
+            <circle cx="12" cy="12" r="3.4" fill="#49e08f" />
           </svg>
           Dispatcher
         </span>
         <button className="pick" onClick={pick}>{folder ? 'Open another folder' : 'Open a project folder'}</button>
         {folder && <code className="folder">{folder}</code>}
+        <span className="bar-spacer" />
+        <button className="theme-toggle" title={`Theme: ${theme} — click to change`} onClick={cycleTheme}>◑ {theme}</button>
       </header>
 
       <nav className="tabs">

@@ -161,7 +161,7 @@ function JobCard({ job, open, onToggle, balloon }) {
   }, [job.update]);
 
   return (
-    <div data-flip={job.id} className={`job ${job.color} ${job.attention ? 'attn' : ''} ${job.state === 'running' ? 'live' : ''}`}>
+    <div data-flip={job.id} className={`job ${job.color} ${job.attention ? 'attn' : ''} ${job.state === 'running' ? 'live' : ''} ${open ? 'open' : ''}`}>
       {balloon && <span className="balloon" title="needs you">!</span>}
       <button className="job-head" onClick={onToggle} aria-expanded={open}>
         <span className="dot" />
@@ -195,6 +195,9 @@ export default function Dashboard() {
   const [openId, setOpenId] = useState(null);
   const [showNew, setShowNew] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
+  const [view, setView] = useState('list');
+  useEffect(() => { api.prefsGet().then((p) => setView(p.view)).catch(() => {}); }, []);
+  const chooseView = (v) => { setView(v); api.prefsSet('view', v).catch(() => {}); };
   const inFlight = useRef(false);
   const prevAttn = useRef(new Set());
   const [popped, setPopped] = useState(() => new Set());
@@ -246,6 +249,10 @@ export default function Dashboard() {
       <div className="board-bar">
         <button className="pick" onClick={() => setShowNew(true)}>+ New job</button>
         <span className="bar-spacer" />
+        <span className="view-toggle" role="group" aria-label="card layout">
+          <button className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} title="List" onClick={() => chooseView('list')}>☰</button>
+          <button className={view === 'grid' ? 'on' : ''} aria-pressed={view === 'grid'} title="Grid" onClick={() => chooseView('grid')}>▦</button>
+        </span>
         {stopped
           ? <button className="danger" onClick={() => api.resumeAll()}>▶ Resume all jobs</button>
           : confirmStop
@@ -259,7 +266,7 @@ export default function Dashboard() {
       {jobs && jobs.length === 0 && (
         <p className="muted empty">No tracked jobs yet. Start one with <b>+ New job</b>, or with <code>dispatcher run --workflow &lt;name&gt;</code> in a project. The Run tab's sessions are ad-hoc and are not tracked jobs.</p>
       )}
-      <div className="board" ref={host}>
+      <div className={`board ${view}`} ref={host}>
         {order.map((job) => (
           <JobCard
             key={job.id}
