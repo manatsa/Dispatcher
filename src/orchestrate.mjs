@@ -144,6 +144,9 @@ export function stopWorkers(only = null) {
 }
 // Managed jobs whose worker is still alive — call after stopWorkers to report what would not stop.
 export const survivors = () => managedIds().filter((id) => runnersOf(id).length > 0);
+// Survivors a quitting owner (pid) may stop: its own jobs, plus orphans whose owner process is gone
+// (nobody's left to tend them). A survivor owned by a DIFFERENT live process is left to that process.
+export const quitScope = (pid) => survivors().filter((id) => { const o = ownerOf(id); return o?.pid === pid || holderGone(o); });
 // Latch the switch, then stop the running workers. The flag write is serialised with an in-flight
 // admission when the scheduler is free, but never waits long for it (this runs on the UI thread) and
 // always latches: a worker that slips in during the race is caught by a later stopWorkers/survivors sweep.
@@ -334,7 +337,7 @@ export function claimHeadroom(id, account, used, cap = 64) {
 export async function refreshAccounts(id, now = Date.now()) {
   let job; try { job = load(id); } catch { return; }
   const named = new Set(Object.values(job.does ?? {}).filter(Boolean));
-  const team = workers(AGENTS, job.work).filter((w) => named.has(w.name));
+  const team = withPresets(workers(AGENTS, job.work)).filter((w) => named.has(w.name));
   const rows = accounts();
   const seen = new Set();
   for (const w of team) for (const a of accountsFor(w, rows)) {
@@ -394,7 +397,7 @@ const withBudget = (b) => { const clean = {}; for (const k of ['steps', 'minutes
 // A class is a gap if ANY chosen worker lacks it: one capable worker must not hide an incapable one.
 export function unenforceableDeny(top, does, guard) {
   if (!guard?.deny?.length) return [];
-  const all = workers(AGENTS, top);
+  const all = withPresets(workers(AGENTS, top));
   const chosen = [...new Set(Object.values(does ?? {}).filter(Boolean))].map((n) => all.find((w) => w.name === n)).filter(Boolean);
   if (!chosen.length) return guard.deny; // no resolvable worker: nothing can be kept from anything
   return guard.deny.filter((c) => chosen.some((w) => !(w.enforce ?? []).includes(c)));

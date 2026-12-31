@@ -15,7 +15,7 @@ import { depthOf, show } from './open.mjs';
 import { frame, leftOf, SAID, soonest } from './screen.mjs';
 import { accounts, askAccount, usable } from './accounts.mjs';
 import { cards } from './board.mjs';
-import { startManaged, drive, reviveJob, resolve as resolveReq, requests, isManaged } from './orchestrate.mjs';
+import { startManaged, drive, reviveJob, resolve as resolveReq, requests, isManaged, acquire, release, clearStop, latched } from './orchestrate.mjs';
 import { howItWent, ownWork } from './analytics.mjs';
 import { chats } from './chats.mjs';
 import { setDepth } from './draw.mjs';
@@ -74,8 +74,9 @@ Sets up a project for coding agents, and tests it against the Dispatcher standar
   ${COMMAND} usage             what is used of each plan, and by what (--days 30, --json)
   ${COMMAND} board             the self-driving jobs and where each stands, as the app's dashboard shows them (--json)
   ${COMMAND} drive <id>        drive a self-driving job on to its next gate (resume a held or revived one)
-  ${COMMAND} answer <id> <...> answer a job's open question, or grant/deny a permission it asked for, then drive on
-  ${COMMAND} revive <id>       revive a stopped or kill-switched job, then drive it on
+  ${COMMAND} answer <id> <...> answer a job's open question or permission (grant/deny, or free text; --next <step> at a sign-off), then drive on
+  ${COMMAND} revive <id>       revive a stopped job, then drive it on
+  ${COMMAND} resume            turn the kill switch off, so held jobs drive again
 
   ${COMMAND} run "<task>"      give a task to an agent, in a worktree of its own. For projects you trust
       --with <worker>         which one, from ~/.dispatcher/workers.json or the agents found here
@@ -433,6 +434,7 @@ async function showBoard(argv) {
   }
 }
 
+const flagOf = (argv, flag) => { const i = argv.indexOf(flag); return i < 0 ? undefined : argv[i + 1]; };
 // Steer a self-driving job from the terminal, the way the dashboard does: revive it after a stop or
 // the kill switch, answer an open question/permission, then drive it on to its next gate.
 async function steerJob(verb, argv) {
@@ -442,18 +444,26 @@ async function steerJob(verb, argv) {
     if (!isManaged(id)) return fail('that is not a self-driving job; steer a plain task with run --on');
     if (verb === 'revive') reviveJob(id);
     else if (verb === 'answer') {
-      const words = argv.filter((a) => a !== id && !a.startsWith('-')).join(' ').trim();
+      const next = flagOf(argv, '--next');
+      const words = argv.filter((a) => a !== id && a !== next && !a.startsWith('-')).join(' ').trim();
       const open = requests(id);
-      if (!open.length) return fail('that job has no open question or request right now');
-      const req = open[0];
-      const decision = words || (req.kind === 'signoff' ? 'yes' : '');
-      if (!decision) return fail(`answer it: ${COMMAND} answer ${id} grant  (or deny, or free text)`);
-      resolveReq(id, req.reqId, decision, req.revision);
+      if (open.length) { // a permission or other request the job raised (a req-*.json file)
+        const req = open[0];
+        const decision = words || (req.kind === 'signoff' ? 'yes' : '');
+        if (!decision) return fail(`answer it: ${COMMAND} answer ${id} grant  (or deny, or free text)`);
+        resolveReq(id, req.reqId, decision, req.revision);
+      } else { // a workflow person-gate or an agent's question — no request file; route it through byPerson
+        const run = load(id);
+        if (run.steps.some((s) => s.running)) return fail('a step is running right now; wait for it, then answer');
+        let h; try { h = acquire(id); } catch { return fail('that job is driving under an owner; steer it from the dashboard'); }
+        try { byPerson(run, { answer: words || undefined, next: next || undefined }); } finally { release(h); }
+      }
     }
     await drive(id, { tell: ({ worker: w, role: by, done }) => console.error(done ? `  ${done.ok ? 'done' : done.why}` : `${by ?? 'step'}: ${w?.name ?? ''}`) });
     const card = cards().find((x) => x.id === id);
     if (['failed', 'broken'].includes(card?.state)) process.exitCode = 1;
-    return console.log(lines(`${card ? `${card.label}${card.update ? `: ${card.update.replace(/\s+/g, ' ').slice(0, 240)}` : ''}` : 'done'}\nSee it: ${COMMAND} board`));
+    const held = latched() ? `\nThe kill switch is on, so nothing drives until you ${COMMAND} resume.` : '';
+    return console.log(lines(`${card ? `${card.label}${card.update ? `: ${card.update.replace(/\s+/g, ' ').slice(0, 240)}` : ''}` : 'done'}${held}\nSee it: ${COMMAND} board`));
   } catch (e) { process.exitCode = 2; return console.error(clean(e.message)); }
 }
 
@@ -466,6 +476,7 @@ async function main(argv) {
   if (argv[0] === 'usage' && !argv.includes('--help')) return tellUsage(argv.slice(1));
   if (argv[0] === 'board' && !argv.includes('--help')) return showBoard(argv.slice(1));
   if (['drive', 'answer', 'revive'].includes(argv[0]) && !argv.includes('--help')) return steerJob(argv[0], argv.slice(1));
+  if (argv[0] === 'resume' && !argv.includes('--help')) { clearStop(); return console.log(lines(`The kill switch is off; held jobs drive again at their next turn.\nSee them: ${COMMAND} board`)); }
   if (argv[0] === 'accounts' && !argv.includes('--help')) return argv.slice(1).some((a) => a !== '--json') ? fail('accounts takes only --json') : openAll(argv.slice(1), 'accounts');
   if (argv.includes('--help')) return console.log(HELP);
   if (argv.includes('--version')) return console.log(pkg.version);

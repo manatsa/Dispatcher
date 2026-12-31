@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf, claimHeadroom, capacityBlock, adopt } from '../src/orchestrate.mjs';
 import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
@@ -42,6 +43,20 @@ test('a managed job drives itself through the workflow and stops where a person 
   const again = await drive(id);
   assert.ok(/Publish/.test(again.stop ?? ''), 'a waiting job should re-report the same gate');
   assert.equal(load(id).steps.length, before, 'a waiting job must not take another step');
+});
+
+test('the CLI "answer --next end" signs off a person-gate and the job ends, exit 0, no lock held', async () => {
+  const { home, dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'a page on tea', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'ship' });
+  const r1 = await drive(id);
+  assert.ok(/Publish/.test(r1.stop ?? ''), `did not reach the person gate: ${JSON.stringify(r1)}`);
+  const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
+  const r = spawnSync(process.execPath, [cli, 'answer', id, '--next', 'end', 'ship it now'], { cwd: dir, env: { ...process.env, DISPATCHER_HOME: home }, encoding: 'utf8' });
+  assert.equal(r.status, 0, `answer at a gate should exit 0: ${r.stderr}`);
+  const steps = load(id).steps;
+  assert.ok(steps.some((s) => s.next === 'end' && s.said === 'ship it now'), `the sign-off did not route to end: ${JSON.stringify(steps.map((s) => [s.role, s.next, s.said]))}`);
+  const card = cards().find((c) => c.id === id);
+  assert.ok(['end', 'done'].includes(card.state), `the job should have finished after the sign-off, was ${card.state}`);
 });
 
 test('a failed step leaves a card the driver skips, so it is not re-run', async () => {

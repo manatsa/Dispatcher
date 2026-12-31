@@ -297,7 +297,7 @@ app.on('before-quit', (e) => {
   if (quitting) { e.preventDefault(); return; } // a second Cmd+Q DURING the hold must not quit early — keep holding so the escalation timer lives
   // Only stop workers THIS app owns. A terminal `dispatcher run --goal` shares the home but holds its
   // own owner lock, and its wall-clock cap lives in that still-running process — so leave its jobs alone.
-  const mineNow = () => { try { return o.survivors().filter((id) => o.ownerOf(id)?.pid === process.pid); } catch { return []; } };
+  const mineNow = () => { try { return o.quitScope(process.pid); } catch { return []; } };
   const stop = (ids) => { for (const id of ids) { try { o.stopWorkers(id); } catch { /* keep stopping the rest */ } } };
   const ids = mineNow();
   stop(ids);

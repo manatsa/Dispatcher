@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { acquire, renew, release, ownerOf, admit, unslot, latch, latched, clearStop, withSchedLock, setManage, manageOf, raise, requests, resolve, budgetBlock, blockReason, control, pauseJob, resumeJob, killJob, drive } from '../src/orchestrate.mjs';
+import { spawn } from 'node:child_process';
+import { acquire, renew, release, ownerOf, admit, unslot, latch, latched, clearStop, withSchedLock, setManage, manageOf, raise, requests, resolve, budgetBlock, blockReason, control, pauseJob, resumeJob, killJob, drive, survivors, quitScope } from '../src/orchestrate.mjs';
 
 const freshHome = () => { const h = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-')); process.env.DISPATCHER_HOME = h; fs.mkdirSync(path.join(h, 'runs', 'job-a'), { recursive: true }); return h; };
 const deadPid = 2147480000; // all but certainly not a running process
@@ -127,4 +128,27 @@ test('drive refuses when the kill switch is latched, and when another live owner
     fs.writeFileSync(path.join(home, 'runs', 'job-a', 'owner.lock'), JSON.stringify({ pid: process.pid, host: os.hostname(), up: os.uptime(), began: new Date().toISOString(), gen: 'LIVE', lease: Date.now() + 30000 }));
     return drive('job-a').then((r2) => assert.ok(r2.owned, 'drive ran while another owner held the job'));
   });
+});
+
+test('quitScope stops a quitting owner\'s own jobs and dead-owner orphans, but not a live other owner\'s', async () => {
+  const home = freshHome();
+  const sleeper = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' }); sleeper.unref();
+  await new Promise((r) => setTimeout(r, 200));
+  try {
+    const id = '261231052011-ship';
+    const runs = path.join(home, 'runs', id); fs.mkdirSync(runs, { recursive: true });
+    fs.writeFileSync(path.join(runs, 'manage.json'), JSON.stringify({ goal: 'g', mode: 'solo' }));
+    fs.writeFileSync(path.join(runs, 'task.json'), JSON.stringify({ task: 't', project: '/tmp', work: '/tmp', workflow: 'wf', does: { writer: 'w' } }));
+    fs.writeFileSync(path.join(runs, '1.start'), JSON.stringify({ worker: 'w', role: 'builder', began: new Date().toISOString(), up: os.uptime() }));
+    fs.writeFileSync(path.join(runs, '1.pid'), String(sleeper.pid)); // a real detached process group, so runnersOf sees a live worker
+    const lock = path.join(runs, 'owner.lock');
+    const owner = (obj) => fs.writeFileSync(lock, JSON.stringify({ host: os.hostname(), up: os.uptime(), ...obj }));
+    assert.deepEqual(survivors(), [id], 'the forged job is a survivor');
+    owner({ pid: process.pid });
+    assert.deepEqual(quitScope(process.pid), [id], 'a quitting owner stops its own job');
+    owner({ pid: deadPid });
+    assert.deepEqual(quitScope(process.pid), [id], 'a dead-owner orphan is stopped too');
+    owner({ pid: sleeper.pid });
+    assert.deepEqual(quitScope(process.pid), [], 'a job owned by a live other process is left alone');
+  } finally { try { process.kill(sleeper.pid); } catch { /* gone */ } }
 });
