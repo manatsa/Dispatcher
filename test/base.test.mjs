@@ -60,13 +60,13 @@ test('the building blocks never replace a file or leave the project', { skip: pr
 
 test('a setup that is there keeps its files, and a plan writes none', () => {
   const dir = project({ 'package.json': pkg, 'a.test.js': '', 'CLAUDE.md': '# mine\n' });
-  assert.deepEqual(names(dir), ['factory/factory.json', ...['builder', 'lead', 'reviewer'].map((r) => `factory/roles/${r}.md`), ...['check', 'design', 'hosting'].map((x) => `factory/extensions/${x}.md`), ...['builder', 'lead', 'reviewer'].map((r) => `.claude/agents/${r}.md`), '.gitignore', '.github/workflows/check.yml']);
+  assert.deepEqual(names(dir), ['factory/factory.json', ...['builder', 'lead', 'reviewer', 'reviewer2', 'reviewer3'].map((r) => `factory/roles/${r}.md`), ...['check', 'design', 'hosting'].map((x) => `factory/extensions/${x}.md`), ...['builder', 'lead', 'reviewer', 'reviewer2', 'reviewer3'].map((r) => `.claude/agents/${r}.md`), '.gitignore', '.github/workflows/check.yml']);
   run('setup', dir);
   assert.equal(read(dir, 'CLAUDE.md'), '# mine\n');
   assert.ok(!fs.existsSync(path.join(dir, 'AGENTS.md')));
   const fresh = project({ 'package.json': pkg, 'a.test.js': '' });
   assert.match(run('setup', fresh, '--plan').stdout, /=== AGENTS\.md[\s\S]*=== \.github\/workflows\/check\.yml/);
-  assert.deepEqual(names(fresh), ['AGENTS.md', 'CLAUDE.md', 'factory/factory.json', ...['builder', 'lead', 'reviewer'].map((r) => `factory/roles/${r}.md`), ...['bug', 'feature', 'migration', 'review', 'upkeep', 'urgent'].map((w) => `factory/workflows/${w}.md`), ...['check', 'design', 'hosting'].map((x) => `factory/extensions/${x}.md`), '.dispatcher.json', ...['builder', 'lead', 'reviewer'].map((r) => `.claude/agents/${r}.md`), '.gitignore', '.github/workflows/check.yml']);
+  assert.deepEqual(names(fresh), ['AGENTS.md', 'CLAUDE.md', 'factory/factory.json', ...['builder', 'lead', 'reviewer', 'reviewer2', 'reviewer3'].map((r) => `factory/roles/${r}.md`), ...['bug', 'crew2', 'crew3', 'feature', 'migration', 'review', 'upkeep', 'urgent'].map((w) => `factory/workflows/${w}.md`), ...['check', 'design', 'hosting'].map((x) => `factory/extensions/${x}.md`), '.dispatcher.json', ...['builder', 'lead', 'reviewer', 'reviewer2', 'reviewer3'].map((r) => `.claude/agents/${r}.md`), '.gitignore', '.github/workflows/check.yml']);
   assert.equal(run('setup', os.homedir()).status, 2);
 });
 

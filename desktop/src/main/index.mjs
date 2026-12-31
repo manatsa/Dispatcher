@@ -194,7 +194,7 @@ app.whenReady().then(() => {
   // Where a picked folder stands on the way to running a job: git, a commit, a factory, workflows.
   // Returns a named state, never the engine's raw "no factory" throw, so the dialog can guide setup.
   const readyDeps = async () => ({ git: (await engine('read.mjs')).git, flowsOf: (await engine('flow.mjs')).flowsOf });
-  ipcMain.handle('readiness', gated(async (f) => classify(f, await readyDeps())));
+  ipcMain.handle('readiness', gated(async (f) => ({ ...classify(f, await readyDeps()), windows: process.platform === 'win32' })));
   ipcMain.handle('setup-init', gated(async (f) => { initRepo(f, await readyDeps()); return classify(f, await readyDeps()); }));
   // What a "commit everything" would add (changed + untracked, secrets held back). Reads only.
   ipcMain.handle('commit-plan', gated(async (f) => commitPlan(f, await readyDeps())));

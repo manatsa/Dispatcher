@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { audit } from '../src/audit.mjs';
 import { plan } from '../src/base.mjs';
 import { frontmatter } from '../src/read.mjs';
+import { flowsOf } from '../src/flow.mjs';
 import { next, toBoard, toDiff, toText } from '../src/report.mjs';
 import { toPage } from '../src/page.mjs';
 import { DEFAULT, ROWS } from '../src/standard.mjs';
@@ -32,7 +33,15 @@ test('the default factory holds together, and every change in it is reviewed', (
   const r = audit(dir);
   assert.deepEqual(r.findings.filter((f) => ['problem', 'warn'].includes(f.level) && f.id !== 'unfilled'), []);
   assert.equal(row(r, 'second-review').state, 'pass');
-  assert.equal(r.facts.factory.workTypes.length, 6);
+  assert.equal(r.facts.factory.workTypes.length, 8);
+  // A review crew seats exactly its own reviewers (one editor + N readers), not every reviewer role
+  // the factory defines — the desktop Simple tab maps a builder + N reviewers onto these.
+  spawnSync(process.execPath, [CLI, 'setup', dir]);
+  spawnSync('git', ['-C', dir, 'init', '-q']);
+  for (const a of [['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  const ids = (name) => flowsOf(dir).find((w) => w.id === name)?.roles.map((x) => x.id);
+  assert.deepEqual(ids('crew2'), ['builder', 'reviewer', 'reviewer2']);
+  assert.deepEqual(ids('crew3'), ['builder', 'reviewer', 'reviewer2', 'reviewer3']);
 });
 
 test('a team changes roles and workflows, and setup adds only the files of a new role', () => {

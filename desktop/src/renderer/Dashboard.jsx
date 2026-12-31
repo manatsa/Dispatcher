@@ -301,6 +301,9 @@ function NewJob({ onClose }) {
   const [optIn, setOptIn] = useState(false);
   const [standins, setStandins] = useState([]);
   const [seats, setSeats] = useState([]);
+  const [mode, setMode] = useState('simple');   // Simple (builder + reviewers) vs Advanced (raw workflow + roles)
+  const [builder, setBuilder] = useState('');
+  const [reviewers, setReviewers] = useState([]);
 
   const loadId = useRef(0); // ignores a readiness result for a folder that is no longer selected
   const onReady = async (f, r, my) => { if (my !== undefined && my !== loadId.current) return; setRdy(r); if (r.factory === 'ready') { const sw = await api.seatable(f).catch(() => []); if (my !== undefined && my !== loadId.current) return; setSeats(sw); setWf(r.workflows[0]?.id ?? ''); } };
@@ -316,7 +319,7 @@ function NewJob({ onClose }) {
       if (needsSetup(r)) { const p = await api.setupPlan(f).catch(() => null); if (my === loadId.current) setPreview(p); }
     } catch (e) { if (my === loadId.current) setErr(String(e.message ?? e)); }
   };
-  const pick = async () => { const f = await api.pickFolder(); if (!f) return; setFolder(f); setRdy(null); setDoes({}); setStandins([]); setWf(''); setSeats([]); load(f); };
+  const pick = async () => { const f = await api.pickFolder(); if (!f) return; setFolder(f); setRdy(null); setDoes({}); setStandins([]); setWf(''); setSeats([]); setBuilder(''); setReviewers([]); load(f); };
 
   const makeRepo = async () => {
     setBusy(true); setErr(null);
@@ -336,19 +339,47 @@ function NewJob({ onClose }) {
     catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
   };
 
-  const roles = rdy?.workflows?.find((f) => f.id === wf)?.team ?? [];
+  const roles = rdy?.workflows?.find((f) => f.id === wf)?.roles ?? [];
   const ready = rdy?.factory === 'ready' && wf && task.trim() && roles.every((r) => does[r.id]);
 
-  const start = async () => {
-    setErr(null); setBusy(true);
-    try {
-      const budget = steps.trim() && Number(steps) > 0 ? { steps: Number(steps) } : {};
-      const classes = (s) => s.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean);
-      const guard = deny.trim() || ask.trim() ? { deny: classes(deny), ask: classes(ask) } : null;
-      await api.startManaged(folder, { task: task.trim(), workflow: wf, does, goal: goal.trim(), budget, guard, capacityOptIn: optIn, standins });
-      onClose();
-    } catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
+  // Simple mode maps a builder + N reviewers onto a workflow with exactly one editing role and N
+  // reviewing roles: a single-reviewer build workflow for N=1, a crew workflow for N≥2. Only counts
+  // the project's factory actually offers are available, and Windows is capped at one reviewer
+  // (the engine refuses a concurrent crew there).
+  const workflows = rdy?.workflows ?? [];
+  const editors = (w) => w.roles.filter((r) => !r.reads);
+  const revsOf = (w) => w.roles.filter((r) => r.reads);
+  const wfForReviewers = (n) => workflows.find((w) => editors(w).length === 1 && revsOf(w).length === n);
+  const maxReviewers = (rdy?.windows ? [1] : [1, 2, 3]).filter((n) => wfForReviewers(n)).pop() ?? 0;
+  const simpleWf = wfForReviewers(reviewers.length);
+  const simpleReady = rdy?.factory === 'ready' && builder && reviewers.length >= 1 && !!simpleWf && task.trim();
+
+  const common = () => {
+    const budget = steps.trim() && Number(steps) > 0 ? { steps: Number(steps) } : {};
+    const classes = (s) => s.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean);
+    const guard = deny.trim() || ask.trim() ? { deny: classes(deny), ask: classes(ask) } : null;
+    return { task: task.trim(), goal: goal.trim(), budget, guard, capacityOptIn: optIn };
   };
+  const launch = async (opts) => { setErr(null); setBusy(true); try { await api.startManaged(folder, opts); onClose(); } catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); } };
+  const start = () => launch({ ...common(), workflow: wf, does, standins });
+  const startSimple = () => {
+    const w = simpleWf;
+    const ed = editors(w)[0].id;
+    const rv = revsOf(w).map((r) => r.id);
+    const d = { [ed]: builder, ...Object.fromEntries(rv.map((id, i) => [id, reviewers[i]])) };
+    launch({ ...common(), workflow: w.id, does: d, standins: reviewers });
+  };
+
+  const commonFields = (
+    <>
+      <label>Task<input value={task} onChange={(e) => setTask(e.target.value)} placeholder="What should it build?" /></label>
+      <label>Goal <span className="muted">(when is it done)</span><input value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="Optional — defaults to the task" /></label>
+      <label>Step budget <span className="muted">(optional)</span><input value={steps} onChange={(e) => setSteps(e.target.value.replace(/\D/g, ''))} placeholder="e.g. 20" /></label>
+      <label>Never allow <span className="muted">(comma-separated, e.g. push, delete)</span><input value={deny} onChange={(e) => setDeny(e.target.value)} placeholder="optional" /></label>
+      <label>Ask me first <span className="muted">(e.g. spend, network)</span><input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="optional" /></label>
+      <label className="check"><input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} /> Run even when an agent's usage can't be measured</label>
+    </>
+  );
 
   return (
     <div className="newjob">
@@ -369,30 +400,53 @@ function NewJob({ onClose }) {
           {rdy?.factory === 'ready' && (
             <>
               {rdy.dirty && <p className="warn-note">This project has uncommitted changes. The job runs from the last commit, so those changes are left out of it.</p>}
-              <label>Workflow<select value={wf} onChange={(e) => setWf(e.target.value)}>{rdy.workflows.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
-              <label>Task<input value={task} onChange={(e) => setTask(e.target.value)} placeholder="What should it build?" /></label>
-              <label>Goal <span className="muted">(when is it done)</span><input value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="Optional — defaults to the task" /></label>
-              {roles.map((r) => (
-                <label key={r.id}>Worker for <b>{r.id}</b>{r.reads ? ' (reviews)' : ''}
-                  <select value={does[r.id] ?? ''} onChange={(e) => setDoes((d) => ({ ...d, [r.id]: e.target.value }))}>
-                    <option value="">choose…</option>
-                    {seats.map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
-                  </select>
-                </label>
-              ))}
-              <label>Step budget <span className="muted">(optional)</span><input value={steps} onChange={(e) => setSteps(e.target.value.replace(/\D/g, ''))} placeholder="e.g. 20" /></label>
-              <label>Never allow <span className="muted">(comma-separated, e.g. push, delete)</span><input value={deny} onChange={(e) => setDeny(e.target.value)} placeholder="optional" /></label>
-              <label>Ask me first <span className="muted">(e.g. spend, network)</span><input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="optional" /></label>
-              <label className="check"><input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} /> Run even when an agent's usage can't be measured</label>
-              {seats.length > 1 && (
-                <fieldset className="standins">
-                  <legend>Stand-ins <span className="muted">(take over a role when its agent runs out of capacity)</span></legend>
-                  {seats.map((a) => (
-                    <label key={a.name} className="check"><input type="checkbox" checked={standins.includes(a.name)} onChange={(e) => setStandins((s) => (e.target.checked ? [...new Set([...s, a.name])] : s.filter((n) => n !== a.name)))} /> {a.label}</label>
+              <div className="mode-tabs" role="tablist">
+                <button role="tab" className={mode === 'simple' ? 'tab on' : 'tab'} aria-selected={mode === 'simple'} onClick={() => setMode('simple')}>Simple</button>
+                <button role="tab" className={mode === 'advanced' ? 'tab on' : 'tab'} aria-selected={mode === 'advanced'} onClick={() => setMode('advanced')}>Advanced</button>
+              </div>
+              {mode === 'simple' ? (
+                <>
+                  <label>Builder <span className="muted">(writes the change)</span>
+                    <select value={builder} onChange={(e) => { setBuilder(e.target.value); setReviewers((s) => s.filter((n) => n !== e.target.value)); }}>
+                      <option value="">choose…</option>
+                      {seats.map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
+                    </select>
+                  </label>
+                  <fieldset className="standins">
+                    <legend>Reviewers <span className="muted">{maxReviewers > 1 ? `(read the change at once, up to ${maxReviewers})` : '(read the change)'}</span></legend>
+                    {maxReviewers === 0 ? <p className="muted">This project's factory has no build-and-review workflow. Use Advanced.</p> : seats.filter((a) => a.name !== builder).map((a) => {
+                      const on = reviewers.includes(a.name);
+                      return <label key={a.name} className="check"><input type="checkbox" checked={on} disabled={!on && reviewers.length >= maxReviewers} onChange={(e) => setReviewers((s) => (e.target.checked ? [...s, a.name] : s.filter((n) => n !== a.name)))} /> {a.label}</label>;
+                    })}
+                    {rdy.windows && maxReviewers > 0 && <p className="muted">On Windows a crew can't run reviewers at once, so Simple takes one reviewer here.</p>}
+                  </fieldset>
+                  {commonFields}
+                  <p className="muted">Budget defaults to 40 steps / 120 minutes; each reviewer uses a step.</p>
+                  <button className="pick" disabled={!simpleReady || busy} onClick={startSimple}>{busy ? 'Starting…' : 'Start it driving'}</button>
+                </>
+              ) : (
+                <>
+                  <label>Workflow<select value={wf} onChange={(e) => setWf(e.target.value)}>{rdy.workflows.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+                  {roles.map((r) => (
+                    <label key={r.id}>Worker for <b>{r.id}</b>{r.reads ? ' (reviews)' : ''}
+                      <select value={does[r.id] ?? ''} onChange={(e) => setDoes((d) => ({ ...d, [r.id]: e.target.value }))}>
+                        <option value="">choose…</option>
+                        {seats.map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
+                      </select>
+                    </label>
                   ))}
-                </fieldset>
+                  {commonFields}
+                  {seats.length > 1 && (
+                    <fieldset className="standins">
+                      <legend>Stand-ins <span className="muted">(take over a role when its agent runs out of capacity)</span></legend>
+                      {seats.map((a) => (
+                        <label key={a.name} className="check"><input type="checkbox" checked={standins.includes(a.name)} onChange={(e) => setStandins((s) => (e.target.checked ? [...new Set([...s, a.name])] : s.filter((n) => n !== a.name)))} /> {a.label}</label>
+                      ))}
+                    </fieldset>
+                  )}
+                  <button className="pick" disabled={!ready || busy} onClick={start}>{busy ? 'Starting…' : 'Start it driving'}</button>
+                </>
               )}
-              <button className="pick" disabled={!ready || busy} onClick={start}>{busy ? 'Starting…' : 'Start it driving'}</button>
             </>
           )}
         </>

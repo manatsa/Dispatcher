@@ -31,8 +31,13 @@ const sound = ({ home, factory }) => { if (factory.problems.length) throw new Er
 export function flowsOf(root) {
   const all = committed(root);
   sound(all);
-  const team = teamOf(Object.fromEntries(all.factory.roles));
-  return [...all.factory.workTypes].filter(([, w]) => w.steps.some((s) => works({ roles: Object.fromEntries(all.factory.roles) }, s))).map(([id, w]) => ({ id, name: w.name ?? id, does: w.does ?? '', team }));
+  const roleMap = Object.fromEntries(all.factory.roles);
+  const flow = { roles: roleMap };
+  const team = teamOf(roleMap);
+  // The editing/reviewing roles a workflow's own worked steps name — what a job of it must seat,
+  // unlike `team`, which is every such role in the factory. A 2-reviewer crew lists two, not three.
+  const used = (w) => { const ids = new Set(); for (const s of w.steps) { if (!works(flow, s)) continue; for (const r of s.by) if (roleMap[r]?.edits || roleMap[r]?.reviews) ids.add(r); } return [...ids].map((id) => ({ id, reads: !roleMap[id].edits })); };
+  return [...all.factory.workTypes].filter(([, w]) => w.steps.some((s) => works(flow, s))).map(([id, w]) => ({ id, name: w.name ?? id, does: w.does ?? '', team, roles: used(w) }));
 }
 
 /** The steps and roles as they are now, kept with the task: a worker that changes the pages doesn't change its own way. */
