@@ -195,7 +195,7 @@ export default function Dashboard({ onSelect } = {}) {
   const [openId, setOpenId] = useState(null);
   const [showNew, setShowNew] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
-  const [view, setView] = useState('list');
+  const [view, setView] = useState('grid');
   const [rail, setRail] = useState(true);
   useEffect(() => { api.prefsGet().then((p) => { setView(p.view); setRail(p.rail !== false); }).catch(() => {}); }, []);
   const chooseView = (v) => { setView(v); api.prefsSet('view', v).catch(() => {}); };
@@ -321,6 +321,7 @@ function NewJob({ onClose }) {
   const [note, setNote] = useState(null);       // after a commit: what was added, what was held back
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
+  const [hideDirty, setHideDirty] = useState(false); // the uncommitted-changes warning is dismissible
   // the job form (shown once the project is ready)
   const [wf, setWf] = useState('');
   const [task, setTask] = useState('');
@@ -351,7 +352,7 @@ function NewJob({ onClose }) {
       if (needsSetup(r)) { const p = await api.setupPlan(f).catch(() => null); if (my === loadId.current) setPreview(p); }
     } catch (e) { if (my === loadId.current) setErr(String(e.message ?? e)); }
   };
-  const pick = async () => { const f = await api.pickFolder(); if (!f) return; setFolder(f); setRdy(null); setDoes({}); setStandins([]); setWf(''); setSeats([]); setBuilder(''); setReviewers([]); setSteps(''); setMins(''); load(f); };
+  const pick = async () => { const f = await api.pickFolder(); if (!f) return; setFolder(f); setRdy(null); setDoes({}); setStandins([]); setWf(''); setSeats([]); setBuilder(''); setReviewers([]); setSteps(''); setMins(''); setHideDirty(false); load(f); };
 
   const makeRepo = async () => {
     setBusy(true); setErr(null);
@@ -438,7 +439,7 @@ function NewJob({ onClose }) {
           )}
           {rdy?.factory === 'ready' && rdy.head && (
             <>
-              {rdy.dirty && <p className="warn-note">Uncommitted changes other than the setup are left out of the job. If the factory isn't committed yet, the job runs from a snapshot of it — commit the setup on your branch before you merge the job back.</p>}
+              {rdy.dirty && !hideDirty && <p className="warn-note">Uncommitted changes other than the setup are left out of the job. If the factory isn't committed yet, the job runs from a snapshot of it — commit the setup on your branch before you merge the job back.<button className="note-x" title="Dismiss" onClick={() => setHideDirty(true)}>✕</button></p>}
               <div className="mode-tabs" role="tablist">
                 <button role="tab" className={mode === 'simple' ? 'tab on' : 'tab'} aria-selected={mode === 'simple'} onClick={() => setMode('simple')}>Simple</button>
                 <button role="tab" className={mode === 'advanced' ? 'tab on' : 'tab'} aria-selected={mode === 'advanced'} onClick={() => setMode('advanced')}>Advanced</button>

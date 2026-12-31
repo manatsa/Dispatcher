@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
 
-const THEMES = ['green', 'pink', 'dark'];
+const THEMES = ['green', 'pink', 'dark', 'ocean', 'sunset', 'violet', 'forest', 'mono'];
 const VIEWS = ['list', 'grid'];
-const DEFAULTS = { theme: 'green', view: 'list', rail: true };
+const DEFAULTS = { theme: 'green', view: 'grid', rail: true };
 
 export function prefsFile(home = process.env.DISPATCHER_HOME || join(os.homedir(), '.dispatcher')) {
   return join(home, 'desktop-prefs.json');

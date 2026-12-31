@@ -33,6 +33,63 @@
   --pass: #58c18a;
   --skip: #6a6a78;
 }
+:root[data-theme="ocean"] {
+  --bg: #0b1420;
+  --panel: #111e2e;
+  --line: #22384f;
+  --text: #e6f1fb;
+  --muted: #8aa6bd;
+  --accent: #38bdf8;
+  --accent-ink: #04111d;
+  --pass: #5fd0c5;
+  --skip: #5e7488;
+}
+:root[data-theme="sunset"] {
+  --bg: #1a1310;
+  --panel: #241915;
+  --line: #3b2a21;
+  --text: #f6ece4;
+  --muted: #b89c8c;
+  --accent: #ff8a3d;
+  --accent-ink: #1a0e07;
+  --pass: #e0bf7c;
+  --skip: #7a6a5e;
+}
+:root[data-theme="violet"] {
+  --bg: #14101f;
+  --panel: #1d1830;
+  --line: #322a4c;
+  --text: #ece7fb;
+  --muted: #a398c4;
+  --accent: #a78bfa;
+  --accent-ink: #0d0819;
+  --pass: #8ad0a6;
+  --skip: #6a627a;
+}
+:root[data-theme="forest"] {
+  --bg: #0a120d;
+  --panel: #111b14;
+  --line: #203025;
+  --text: #e7f3ea;
+  --muted: #89a593;
+  --accent: #8fe34a;
+  --accent-ink: #07130a;
+  --pass: #7ce0a6;
+  --skip: #637063;
+}
+:root[data-theme="mono"] {
+  --bg: #0c0c0d;
+  --panel: #161617;
+  --line: #2c2c2e;
+  --text: #fafafa;
+  --muted: #9a9a9d;
+  --accent: #fafafa;
+  --accent-ink: #0c0c0d;
+  --pass: #cfcfd2;
+  --fail: #ff6b6b;
+  --ask: #e2c04b;
+  --skip: #6a6a6e;
+}
 
 * { box-sizing: border-box; }
 
@@ -232,7 +289,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 .newjob input:focus, .newjob select:focus { outline: none; border-color: var(--accent); }
 .newjob-folder { display: flex; align-items: center; gap: 10px; }
 .linkish { border: none; background: none; color: var(--accent); padding: 0; font-size: 12px; text-decoration: underline; }
-.warn-note { margin: 0; padding: 8px 12px; border-radius: 8px; background: rgba(226,162,59,.12); border: 1px solid var(--ask); color: var(--ask); font-size: 13px; }
+.warn-note { position: relative; margin: 0; padding: 8px 28px 8px 12px; border-radius: 8px; background: rgba(226,162,59,.12); border: 1px solid var(--ask); color: var(--ask); font-size: 13px; }
+.note-x { position: absolute; top: 4px; right: 4px; padding: 0 6px; line-height: 1.6; background: none; border: 0; color: var(--ask); font-size: 13px; cursor: pointer; }
+.note-x:hover { border: 0; color: var(--text); }
 .setup-gate { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 .setup-gate p { margin: 0; font-size: 13px; color: var(--text); }
 .setup-gate .files, .setup-files .files { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
@@ -289,6 +348,11 @@ button:disabled { opacity: 0.5; cursor: default; }
 .rail-title { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rail-toggle { padding: 2px 9px; font-size: 13px; line-height: 1.4; }
 .rail-toggle[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+
+/* Theme picker in the header: a small labelled dropdown. */
+.theme-pick { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.theme-pick select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 3px 8px; font-size: 13px; text-transform: capitalize; cursor: pointer; }
+.theme-pick select:hover { border-color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) {
   .dash-body, .rail { transition: none; }

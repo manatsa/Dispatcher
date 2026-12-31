@@ -7,14 +7,14 @@ import { readPrefs, setPref } from '../src/main/prefs.mjs';
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'prefs-')), 'desktop-prefs.json');
 
-test('defaults are green + list + rail on when no file exists', () => {
-  assert.deepEqual(readPrefs(tmp()), { theme: 'green', view: 'list', rail: true });
+test('defaults are green + grid + rail on when no file exists', () => {
+  assert.deepEqual(readPrefs(tmp()), { theme: 'green', view: 'grid', rail: true });
 });
 
 test('a corrupt file reads as defaults, never throws', () => {
   const f = tmp();
   fs.writeFileSync(f, '{not json');
-  assert.deepEqual(readPrefs(f), { theme: 'green', view: 'list', rail: true });
+  assert.deepEqual(readPrefs(f), { theme: 'green', view: 'grid', rail: true });
 });
 
 test('setPref writes a valid value and readPrefs returns it; other key is kept', () => {

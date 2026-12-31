@@ -239,7 +239,7 @@ const TABS = [
   ['accounts', 'Accounts', () => <AccountsView />],
 ];
 
-const THEME_ORDER = ['green', 'pink', 'dark'];
+const THEMES = ['green', 'pink', 'dark', 'ocean', 'sunset', 'violet', 'forest', 'mono'];
 
 export default function App() {
   const [sel, setSel] = useState(null);        // the job being inspected: { id, folder, title }
@@ -249,7 +249,7 @@ export default function App() {
   const selId = useRef(0);                      // ignores a stale job-folder reply
   useEffect(() => { api.prefsGet().then((p) => setTheme(p.theme)).catch(() => {}); }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
-  const cycleTheme = () => { const t = THEME_ORDER[(THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length]; setTheme(t); api.prefsSet('theme', t).catch(() => {}); };
+  const chooseTheme = (t) => { setTheme(t); api.prefsSet('theme', t).catch(() => {}); };
 
   // Opening a job card selects it: main authorizes its folder by job id and returns the real path.
   // The tabs follow this selection, so folder state comes only from here, never a renderer-held path.
@@ -288,7 +288,11 @@ export default function App() {
         </span>
         {sel && <span className="sel-job" title={sel.folder}><b>{sel.title || 'job'}</b> <code className="folder">{sel.folder}</code></span>}
         <span className="bar-spacer" />
-        <button className="theme-toggle" title={`Theme: ${theme} — click to change`} onClick={cycleTheme}>◑ {theme}</button>
+        <label className="theme-pick" title="Theme">◑
+          <select value={theme} onChange={(e) => chooseTheme(e.target.value)} aria-label="Theme">
+            {THEMES.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </label>
       </header>
 
       <nav className="tabs">
