@@ -26,7 +26,11 @@ const strings = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string')
 // The workers a person listed in workers.json, or else each agent found here that says how it runs without a person.
 export function workers(agents, dir) {
   const all = listedWorkers(agents, dir);
-  return [...all, ...added(agents).filter((w) => w.run && !all.some((x) => x.name === w.name))];
+  const list = [...all, ...added(agents).filter((w) => w.run && !all.some((x) => x.name === w.name))];
+  // A worker that may not push runs under pushless(): every remote's push URL is redirected to a dead
+  // address, so it is genuinely kept from `git push`. That makes `push` the one capability class
+  // enforceable today, derived from the worker's own `push` flag — not a promise about any other class.
+  return list.map((w) => ({ ...w, enforce: w.push ? [] : ['push'] }));
 }
 /** The accounts a person added on the screen. Each is a folder the agent signs in to by itself. A key in the shell would win over that sign-in,
  *  so it is left out. */
@@ -241,7 +245,10 @@ export function load(id) {
     const [pid, born] = fs.existsSync(path.join(at, `${n}.gone`)) ? [] : [[begun.pid, runner], [worker && (process.platform === 'win32' ? worker : -worker), { began, up, slack: 300_000 }]].find(([p, b]) => lives(p, b)) ?? [];
     const late = pid ? null : json(path.join(at, `${n}.json`)); // it may have come to its end while this was asked
     if (late) return late;
-    return { n, ...begun, pid, born, ok: false, running: pid !== undefined, why: pid === undefined ? 'was cut off' : 'is running', handover: '' };
+    // A worker stopped deliberately (its `<n>.stop` marker is there) but gone before `<n>.json` was
+    // written — e.g. the app was killed mid-quit — is a stop, not a dead-end failure: retryable.
+    const wasStopped = pid === undefined && fs.existsSync(path.join(at, `${n}.stop`));
+    return { n, ...begun, pid, born, ok: false, running: pid !== undefined, ...(wasStopped ? { stopped: true } : {}), why: pid === undefined ? (wasStopped ? 'was stopped' : 'was cut off') : 'is running', handover: '' };
   });
   return { at, work: path.join(at, 'work'), ...JSON.parse(fs.readFileSync(path.join(at, 'task.json'), 'utf8')), steps };
 }

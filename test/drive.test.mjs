@@ -56,6 +56,50 @@ test('a failed step leaves a card the driver skips, so it is not re-run', async 
 
 const until = async (ok, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (ok()) return true; await new Promise((r) => setTimeout(r, 40)); } return false; };
 const BLOCK = "setInterval(()=>{},1e9)"; // a worker that never finishes on its own
+const TRAP143 = "process.on('SIGTERM',()=>process.exit(143));setInterval(()=>{},1e9)"; // traps SIGTERM, exits non-zero like a real agent CLI
+
+test('a worker that traps SIGTERM and exits non-zero is still a retryable stop, not a dead failure', async () => {
+  const { dir } = rig(TRAP143, REVIEW);
+  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  const p = drive(id);
+  assert.ok(await until(() => { try { return load(id).steps.some((s) => s.running && s.pid); } catch { return false; } }), 'no worker started');
+  killJob(id); await p;
+  assert.ok(await until(() => survivors().length === 0), 'the worker survived killJob');
+  const last = load(id).steps.at(-1);
+  assert.ok(last.stopped, `a trapped-SIGTERM exit (code 143) must be marked stopped: ${JSON.stringify({ ok: last.ok, why: last.why })}`);
+  assert.ok(cards().find((c) => c.id === id).blocked, 'a stopped job is blocked until revived');
+  reviveJob(id);
+  assert.ok(!cards().find((c) => c.id === id).blocked, 'after Revive a trapped-SIGTERM stop must be drivable again');
+});
+
+test('a worker killed from outside (no stop marker) stays failed, never auto-retried', async () => {
+  const { dir } = rig(BLOCK, REVIEW);
+  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  const p = drive(id);
+  assert.ok(await until(() => { try { return load(id).steps.some((s) => s.running && s.pid); } catch { return false; } }), 'no worker started');
+  const n = load(id).steps.find((s) => s.running).n;
+  const wpid = Number(fs.readFileSync(path.join(process.env.DISPATCHER_HOME, 'runs', id, `${n}.pid`), 'utf8'));
+  process.kill(-wpid, 'SIGKILL'); // an external kill, bypassing stopWorkers, writes no stop marker
+  await p;
+  const last = load(id).steps.at(-1);
+  assert.ok(!last.stopped, 'an external kill must not be mistaken for a deliberate stop');
+  const card = cards().find((c) => c.id === id);
+  assert.equal(card.state, 'failed', 'an externally-killed worker is a genuine failure');
+  assert.ok(card.blocked, 'a genuine failure must not be auto-retried');
+});
+
+test('a stop marker with no result file comes back as a retryable stop after relaunch', () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  const runDir = path.join(process.env.DISPATCHER_HOME, 'runs', id);
+  // Forge a step that started, was deliberately stopped (marker), then the app died before <n>.json.
+  fs.writeFileSync(path.join(runDir, '1.start'), JSON.stringify({ worker: 'w', role: 'writer', began: new Date().toISOString(), pid: 999999, up: os.uptime(), own: os.uptime() }));
+  fs.writeFileSync(path.join(runDir, '1.pid'), '999998');
+  fs.writeFileSync(path.join(runDir, '1.stop'), '{}');
+  const last = load(id).steps.at(-1);
+  assert.equal(last.running, false, 'the dead worker must not read as running');
+  assert.ok(last.stopped, 'a cut-off step with a stop marker must be retryable, not a dead failure');
+});
 
 test('the kill switch stops a running worker, and nothing survives it', async () => {
   const { dir } = rig(BLOCK, REVIEW);
@@ -137,9 +181,17 @@ test('a managed job is never unlimited: it gets a finite default budget, overrid
 
 test('a "never allow" guardrail no worker can enforce is refused at creation, not stuck from birth', () => {
   const { dir } = rig(WRITE, REVIEW);
-  // No real worker declares an enforcement adapter yet, so a deny guardrail is impossible to honour.
-  assert.throws(() => startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', guard: { deny: ['push'] } }), /kept from: push/);
+  // 'delete' has no enforcement adapter, so a deny on it is impossible to honour.
+  assert.throws(() => startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', guard: { deny: ['delete'] } }), /kept from: delete/);
   assert.equal(cards().length, 0, 'an impossible job must not be created');
+});
+
+test('"never allow: push" works today: a non-pushing worker is kept from push by pushless()', () => {
+  const { dir } = rig(WRITE, REVIEW);
+  // The rig worker has no push flag, so it runs under pushless() and enforce includes 'push'.
+  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', guard: { deny: ['push'] } });
+  assert.ok(id, 'a push deny on a non-pushing worker should be allowed (it is enforceable)');
+  assert.equal(guardCheck(id, pickerFor(load(id))('writer')), null, 'the non-pushing worker is already kept from push, so it may run');
 });
 
 test('guardCheck still refuses a per-worker gap (the group case, for when adapters exist)', () => {

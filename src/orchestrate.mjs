@@ -290,13 +290,14 @@ const withBudget = (b) => { const clean = {}; for (const k of ['steps', 'minutes
 // form — advisers running CONCURRENTLY against an enforced read-only snapshot of the live working
 // state (uncommitted + untracked, taken while the writer is stopped) — is deferred to this safe
 // sequential fallback; add it only with the turn-lease and "no force-yield before process stop".
-// Which 'deny' classes no assigned worker can actually be kept from — an impossible guardrail.
+// Which 'deny' classes at least one assigned worker cannot be kept from — an impossible guardrail.
+// A class is a gap if ANY chosen worker lacks it: one capable worker must not hide an incapable one.
 export function unenforceableDeny(top, does, guard) {
   if (!guard?.deny?.length) return [];
   const all = workers(AGENTS, top);
   const chosen = [...new Set(Object.values(does ?? {}).filter(Boolean))].map((n) => all.find((w) => w.name === n)).filter(Boolean);
-  const canEnforce = new Set(chosen.flatMap((w) => w.enforce ?? []));
-  return guard.deny.filter((c) => !canEnforce.has(c));
+  if (!chosen.length) return guard.deny; // no resolvable worker: nothing can be kept from anything
+  return guard.deny.filter((c) => chosen.some((w) => !(w.enforce ?? []).includes(c)));
 }
 
 export function startManaged(top, task, { workflow, does, goal, budget, cap = 4, guard = null }) {
