@@ -15,7 +15,7 @@ const h = (s) => clean(String(s ?? ''));
 function card(t) {
   const o = taskOf(t);
   const now = o.steps.at(-1);
-  let update = o.state === 'running' && now ? `${now.title}: ${now.worker} is on it`
+  let update = o.state === 'running' && now ? (now.crew?.length > 1 ? `${now.title}: ${now.crew.map((c) => c.worker).join(' and ')} are reviewing it` : `${now.title}: ${now.worker} is on it`)
     : o.state === 'failed' ? `Stopped: ${o.why}`
       : o.ask ? o.ask : o.stop ? o.stop : (LABEL[o.state] ?? o.state);
   const managed = isManaged(o.id);

@@ -2,11 +2,13 @@
 // something. A step of anyone else, like merging or putting it live, is where it stops: that is for the person, or the agent that called us.
 import { HOMES, isFactory, readFactory } from './factory.mjs';
 import { git, readInside } from './read.mjs';
-import { lastLine, load, note, place, said, standing, step } from './run.mjs';
+import { crew, lastLine, load, note, place, said, standing, step } from './run.mjs';
 
 const TIMES = 3; // the same step for one task: more of it means the plan is wrong, and not the work
 // One role for a step. With several, the page doesn't say whether each of them does it or any one, so a person starts those.
-const works = (flow, s) => s.by.length === 1 && (flow.roles[s.by[0]]?.edits || flow.roles[s.by[0]]?.reviews);
+// A step a worker can take: one role that edits or reviews, or two-or-more roles that ALL only read
+// (a crew of reviewers run at once). A multi-role step where any role would write is not auto-workable.
+const works = (flow, s) => s.by.length >= 1 && s.by.every((r) => flow.roles[r]?.edits || flow.roles[r]?.reviews) && (s.by.length === 1 || s.by.every((r) => reading(flow, s, r)));
 
 /** The roles an agent can work as, and whether each only reads. */
 export const teamOf = (roles) => Object.entries(roles).filter(([, r]) => r.edits || r.reviews).map(([id, r]) => ({ id, reads: !r.edits }));
@@ -164,6 +166,18 @@ export async function follow(id, { pick, tell, gate, owner, capMinutes, permit, 
     // An orchestrator may hold the loop between steps (kill switch, budget, a permission to ask).
     const held = gate?.(run, to);
     if (held) return { run, at: to.at, paused: held };
+    // A step whose `By:` names two or more roles that only read (reviewers) runs them at once as a crew.
+    const fan = to.at.by.length > 1 && to.at.by.every((r) => (run.flow.roles[r]?.edits || run.flow.roles[r]?.reviews) && reading(run.flow, to.at, r));
+    if (fan) {
+      const team = to.at.by.map((role) => ({ role, worker: pick(role, true), text: words(run, to.at, role) }));
+      const barred = permit?.(team.map((t) => t.worker), to.at); // one call with the whole list, so each reviewer's account is reserved
+      if (barred) return { run, at: to.at, paused: barred };
+      for (const t of team) tell({ worker: t.worker, role: t.role, at: to.at });
+      const s = await crew(run, team, { more: { step: to.at.id, reads: true }, judge: way(to.at), owner, cap: capMinutes?.(run) });
+      tell({ worker: team[0].worker, role: team[0].role, at: to.at, done: s });
+      if (!s.ok) return { run: load(id), at: to.at, failed: s, reads: true };
+      continue;
+    }
     const [role] = to.at.by;
     const reads = reading(run.flow, to.at, role);
     const worker = pick(role, reads);

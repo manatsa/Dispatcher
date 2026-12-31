@@ -88,6 +88,41 @@ for (const [how, stop] of [['killJob', (id, o) => o.killJob(id)], ['the latch', 
   });
 }
 
+test('a step by two reviewers runs them at once and joins their routes', async () => {
+  const FAN = '---\nname: Page\ndoes: a\nstarts: b\ndone: c\n---\n## Write\n- By: writer\n## Check\n- By: editor, auditor\n- Next: write, when it is wrong\n- Next: publish, when it is fine\n## Publish\n- By: lead\n- Asks: the person\n';
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-fan-'));
+  const WRITE_CHECK = "fs.appendFileSync('page.txt','xx');console.log('Wrote it\\nNext: check')"; // 2+ chars so REVIEW routes to publish, not back to write
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: process.execPath, run: { builder: ['-e', `const fs=require('fs');const told=process.argv[1];${WRITE_CHECK}`, '{task}'], reviewer: ['-e', `const fs=require('fs');const told=process.argv[1];${REVIEW}`, '{task}'] } }] }));
+  const dir = project({ ...FILES, 'factory/roles/auditor.md': role('reviews: yes\n'), 'factory/workflows/page.md': FAN });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  process.env.DISPATCHER_HOME = home;
+  const { id } = startManaged(dir, 'a reviewed page', { workflow: 'page', does: { writer: 'w', editor: 'w', auditor: 'w' }, goal: 'x' });
+  const r = await drive(id);
+  assert.ok(/Publish/.test(r.stop ?? ''), `did not reach the person gate after the crew: ${JSON.stringify(r)}`);
+  const check = load(id).steps.find((s) => s.step === 'check');
+  assert.ok(check?.crew?.length === 2, `the check step did not run as a crew of two: ${JSON.stringify(check)}`);
+  assert.equal(check.next, 'publish', 'two agreeing reviewers joined to the publish route');
+  assert.ok(check.crew.every((p) => p.ok), 'both reviewers finished cleanly');
+});
+
+test('when two reviewers disagree, the earliest step (the send-back) wins', async () => {
+  const FAN = '---\nname: Page\ndoes: a\nstarts: b\ndone: c\n---\n## Write\n- By: writer\n## Check\n- By: editor, auditor\n- Next: write, when it is wrong\n- Next: publish, when it is fine\n## Publish\n- By: lead\n- Asks: the person\n';
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-fan2-'));
+  const node = (js) => ['-e', `const fs=require('fs');const told=process.argv[1];${js}`, '{task}'];
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [
+    { name: 'w', command: process.execPath, run: { builder: node("fs.appendFileSync('page.txt','xx');console.log('Wrote it\\nNext: check')"), reviewer: node(REVIEW) } }, // routes to publish (page is thick)
+    { name: 'w2', command: process.execPath, run: { builder: node("console.log('Done')"), reviewer: node("console.log('Not ready\\nNext: write')") } }, // always sends back
+  ] }));
+  const dir = project({ ...FILES, 'factory/roles/auditor.md': role('reviews: yes\n'), 'factory/workflows/page.md': FAN });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  process.env.DISPATCHER_HOME = home;
+  const { id } = startManaged(dir, 'a reviewed page', { workflow: 'page', does: { writer: 'w', editor: 'w', auditor: 'w2' }, goal: 'x' });
+  await drive(id);
+  const check = load(id).steps.find((s) => s.step === 'check');
+  assert.ok(check?.crew?.length === 2, `the check step did not run as a crew: ${JSON.stringify(check)}`);
+  assert.equal(check.next, 'write', 'the send-back (earliest step) wins over the publish route');
+});
+
 test('a failed step leaves a card the driver skips, so it is not re-run', async () => {
   const { dir } = rig("console.error('boom');process.exit(1)", REVIEW);
   const { id } = startManaged(dir, 'a doomed page', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
@@ -357,7 +392,7 @@ test('claimHeadroom keeps a reserve so concurrent jobs cannot all drain one acco
   fs.writeFileSync(path.join(q, 'slot-1'), JSON.stringify({ id: 'b', ...live })); // this job's slot, no account yet
   assert.equal(claimHeadroom('b', 'acct', 85), false, '85% used + one other drawer must leave no room');
   assert.equal(claimHeadroom('b', 'acct', 40), true, '40% used + one other drawer still has room');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(q, 'slot-1'), 'utf8')).account, 'acct', 'a successful claim records the account in the job slot');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(q, 'slot-1'), 'utf8')).accounts, ['acct'], 'a successful claim records the account in the job slot');
 });
 
 test('a stub-worker (unmetered tool) job drives without a capacity opt-in', async () => {

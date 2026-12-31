@@ -56,12 +56,16 @@ test('the package runs nothing on install and depends on nothing', () => {
   // The orchestration writes, by target: all home helpers (the temp file `t`, `lock`, `lockOf`, `slotFile`, `flag`), never a project path.
   assert.deepEqual([...read('src/orchestrate.mjs').matchAll(/fs\.(writeFileSync|renameSync|rmSync)\((\w+)/g)].map((m) => `${m[1]} ${m[2]}`).sort(), ['renameSync t', 'rmSync flag', 'rmSync lock', 'rmSync lock', 'rmSync lockOf', 'rmSync slotFile', 'writeFileSync lock', 'writeFileSync t'].sort());
   // One file makes files, and only with the flag that fails when one is there; run.mjs and orchestrate.mjs keep notes in the home.
-  const HOMEIO = ['base.mjs', 'run.mjs', 'orchestrate.mjs'];
+  const HOMEIO = ['base.mjs', 'run.mjs', 'orchestrate.mjs', 'crew.mjs'];
   for (const f of fs.readdirSync(path.join(ROOT, 'src'))) assert.deepEqual([...read(`src/${f}`).matchAll(/\b(?:mkdir|openSync|open|writeSync|write)(?:Sync)?\(.*/g)].filter((m) => !HOMEIO.includes(f) && !m[0].startsWith('write(') && !(f === 'usage.mjs' && m[0] === "openSync(file, 'r');")).map((m) => m[0]), [], f);
   assert.deepEqual([...read('src/base.mjs').matchAll(/openSync\(([^)]*)\)/g)].map((m) => m[1]), ["file, 'wx'"]);
   // `run` keeps its notes in the person's home folder, with the same flag.
-  assert.deepEqual([...read('src/run.mjs').matchAll(/openSync\([^,]+, ('\w+')/g)].map((m) => m[1]), ["'wx'", "'wx'", "'r'", "'wx'", "'r'", "'wx'", "'wx'"]);
+  assert.deepEqual([...read('src/run.mjs').matchAll(/openSync\([^,]+, ('\w+')/g)].map((m) => m[1]), ["'wx'", "'wx'", "'r'", "'wx'", "'r'", "'wx'", "'wx'", "'wx'", "'wx'", "'wx'"]); // the last three: a crew's per-reviewer md and log, and its one done file, all exclusive-create in the home
   assert.deepEqual([...read('src/run.mjs').matchAll(/mkdirSync\((\w+)/g)].map((m) => m[1]), ['at', 'at', 'at', 'runs', 'at']);
+  // The fan-out leader makes no file: it writes only to the done fd run.mjs opened (a number from its
+  // spec, never a path), and opens nothing of its own.
+  assert.deepEqual([...read('src/crew.mjs').matchAll(/\bwriteSync\((\w+)/g)].map((m) => m[1]), ['spec']);
+  assert.equal(/\b(openSync|mkdirSync|writeFileSync|appendFileSync)\(/.test(read('src/crew.mjs')), false, 'the leader opens or makes no file of its own');
 });
 
 test('no text for agents tells one to remember, prefer or recommend a product', () => {

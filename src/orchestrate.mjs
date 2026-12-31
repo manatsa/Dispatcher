@@ -189,7 +189,7 @@ export function requests(id, { all = false } = {}) {
 }
 // Raise a request, unless an identical one of the same kind and step is already open (no duplicate balloons).
 export function raise(id, { kind, step = null, text, options = null, classes = null, worker = null }) {
-  const open = requests(id).find((r) => r.kind === kind && r.step === step);
+  const open = requests(id).find((r) => r.kind === kind && r.step === step && (r.worker ?? null) === (worker ?? null)); // worker is part of the key, so two reviewers at one step don't share a request
   if (open) return open;
   const reqId = `${Date.now().toString(36)}-${crypto.randomBytes(5).toString('hex')}`;
   const req = { reqId, kind, step, text, options, classes, worker, createdAt: new Date().toISOString(), revision: manageOf(id)?.revision ?? 0 };
@@ -211,7 +211,7 @@ export function resolve(id, reqId, decision, revision) {
 export function budgetBlock(run, m) {
   const b = m?.budget;
   if (!b) return null;
-  const steps = run.steps.length;
+  const steps = run.steps.reduce((t, s) => t + (s.crew?.length ?? 1), 0); // a crew step is one entry but ran N reviewers; each counts against the step budget, which is the cost cap
   if (b.steps && steps >= b.steps) return `step budget reached (${steps}/${b.steps})`;
   const mins = run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60;
   if (b.minutes && mins >= b.minutes) return `time budget reached (${Math.round(mins)}/${b.minutes} min)`;
@@ -309,11 +309,13 @@ export function capacityOf(worker, rows = accounts(), now = Date.now()) {
 }
 // Record (or, with account=null, clear) the account this job's slot draws on, so claimHeadroom counts
 // it. Cheap no-op when already set, so the common exempt tick takes no lock.
-function noteAccount(id, account, cap = 64) {
-  for (let k = 0; k < cap; k += 1) { const rec = readJson(slotFile(k)); if (rec?.id === id) { if ((rec.account ?? null) === (account ?? null)) return; break; } }
+function noteAccount(id, accounts, cap = 64) {
+  const want = accounts == null || !accounts.length ? null : [...accounts]; // a list now: a crew draws on one account per reviewer
+  const same = (rec) => { const cur = rec.accounts ?? (rec.account ? [rec.account] : null); return JSON.stringify(cur) === JSON.stringify(want); };
+  for (let k = 0; k < cap; k += 1) { const rec = readJson(slotFile(k)); if (rec?.id === id) { if (same(rec)) return; break; } }
   try {
     withSchedLock(() => {
-      for (let k = 0; k < cap; k += 1) { const rec = readJson(slotFile(k)); if (rec?.id === id) { const n = { ...rec }; if (account) n.account = account; else delete n.account; writeAtomic(slotFile(k), n); return; } }
+      for (let k = 0; k < cap; k += 1) { const rec = readJson(slotFile(k)); if (rec?.id === id) { const n = { ...rec }; delete n.account; if (want) n.accounts = want; else delete n.accounts; writeAtomic(slotFile(k), n); return; } }
     }, { tries: 20 });
   } catch { /* transient lock contention; next tick records it */ }
 }
@@ -321,12 +323,15 @@ const RESERVE = 15; // percent of an account to keep in reserve for each other j
 // Reserve headroom for this job on one account, under the scheduler lock so two jobs can't both take
 // the last of it. Counts other live slots already on that account; records the account in this job's
 // own slot (unslot frees it with the slot). Returns false when there isn't room for another drawer.
-export function claimHeadroom(id, account, used, cap = 64) {
+export function claimHeadroom(id, want, used, cap = 64) {
+  const list = typeof want === 'string' ? [{ name: want, used }] : want; // back-compat: one account (id, name, used); or a list [{name, used}] for a crew
   return withSchedLock(() => {
-    let others = 0; let mine = -1;
-    for (let k = 0; k < cap; k += 1) { const rec = readJson(slotFile(k)); if (!rec) continue; if (rec.id === id) mine = k; else if (rec.account === account && (!holderGone(rec) || runnersOf(rec.id).length > 0)) others += 1; } // an orphan still running on the account is still draining it
-    if (used + RESERVE * others >= FULL) return false;
-    if (mine >= 0) { const rec = readJson(slotFile(mine)); writeAtomic(slotFile(mine), { ...rec, account }); }
+    const need = new Map(); // account → the worst reading, and how many of THIS job's reviewers draw on it
+    for (const w of list) { const e = need.get(w.name) ?? { used: w.used, count: 0 }; e.count += 1; e.used = Math.max(e.used, w.used); need.set(w.name, e); }
+    const others = new Map(); let mine = -1; // other jobs' live drawers per account — counting each reviewer of a crew
+    for (let k = 0; k < cap; k += 1) { const rec = readJson(slotFile(k)); if (!rec) continue; if (rec.id === id) { mine = k; continue; } if (holderGone(rec) && runnersOf(rec.id).length === 0) continue; for (const a of rec.accounts ?? (rec.account ? [rec.account] : [])) others.set(a, (others.get(a) ?? 0) + 1); } // an orphan still running on an account is still draining it
+    for (const [name, e] of need) if (e.used + RESERVE * ((others.get(name) ?? 0) + e.count - 1) >= FULL) return false; // the last of this crew's drawers on that account sees every prior drawer, ours and others'
+    if (mine >= 0) { const rec = readJson(slotFile(mine)); const n = { ...rec, accounts: list.map((w) => w.name) }; delete n.account; writeAtomic(slotFile(mine), n); }
     return true;
   }, { tries: 20 });
 }
@@ -348,21 +353,22 @@ export async function refreshAccounts(id, now = Date.now()) {
 }
 
 // Why this worker may not run now on capacity grounds (permit seam — the worker is known).
-export function capacityBlock(id, worker) {
-  const v = capacityOf(worker);
-  if (v === 'exempt') { noteAccount(id, null); clearHold(id); return null; }
-  if (v === 'full') { setHold(id, `every account for "${worker.name}" is used up for now`); return 'used up for now'; }
-  if (v === 'unknown') {
-    noteAccount(id, null); // not drawing a measured account while it waits
-    if (manageOf(id)?.capacityOptIn) return null; // the person accepted running an agent whose usage can't be measured
-    return askPermission(id, worker, ['usage'], (w) => `"${w.name}"'s usage can't be measured. Run it anyway?`);
+export function capacityBlock(id, workerOrList) {
+  const list = Array.isArray(workerOrList) ? workerOrList : [workerOrList]; // a crew weighs every reviewer at once
+  const vs = list.map((w) => [w, capacityOf(w)]);
+  const full = vs.find(([, v]) => v === 'full');
+  if (full) { setHold(id, `every account for "${full[0].name}" is used up for now`); return 'used up for now'; }
+  const unknown = vs.filter(([, v]) => v === 'unknown');
+  if (unknown.length && !manageOf(id)?.capacityOptIn) { // an unmeasurable agent must be allowed by the person, unless they opted in
+    for (const [w] of unknown) { const r = askPermission(id, w, ['usage'], (x) => `"${x.name}"'s usage can't be measured. Run it anyway?`); if (r) return r; }
   }
-  // 'ok': reserve a share of the freshest account with headroom, so concurrent jobs don't all drain one.
-  const fresh = accountsFor(worker).filter((a) => freshAccount(a) && worst(a) < FULL);
-  if (!fresh.length) { noteAccount(id, null); clearHold(id); return null; } // 'ok' implies at least one; guard never to reduce an empty list
-  const best = fresh.reduce((x, y) => (worst(y) < worst(x) ? y : x)); // the least-used fresh account, not a stale low reading
-  let room; try { room = claimHeadroom(id, best.name, worst(best)); } catch { return 'the scheduler is busy'; } // transient lock contention: skip this tick, no lasting hold
-  if (!room) { setHold(id, `other jobs are already using all of "${best.name}"'s headroom`); return 'no account headroom for now'; }
+  // Reserve a share of the freshest account with headroom for each metered reviewer, so concurrent
+  // jobs — and concurrent reviewers of one job — don't all drain one account.
+  const want = [];
+  for (const [w, v] of vs) if (v === 'ok') { const fresh = accountsFor(w).filter((a) => freshAccount(a) && worst(a) < FULL); if (fresh.length) { const best = fresh.reduce((x, y) => (worst(y) < worst(x) ? y : x)); want.push({ name: best.name, used: worst(best) }); } }
+  if (!want.length) { noteAccount(id, null); clearHold(id); return null; } // every reviewer is exempt, unknown-and-allowed, or has no fresh account to reserve
+  let room; try { room = claimHeadroom(id, want); } catch { return 'the scheduler is busy'; } // transient lock contention: skip this tick, no lasting hold
+  if (!room) { setHold(id, `other jobs are already using all of the account headroom "${want[0].name}" needs`); return 'no account headroom for now'; }
   clearHold(id);
   return null;
 }
@@ -405,6 +411,9 @@ export function unenforceableDeny(top, does, guard) {
 
 export function startManaged(top, task, { workflow, does, goal, budget, cap = 4, guard = null, capacityOptIn = false }) {
   const flow = flowOf(top, workflow);
+  // A step with two or more reviewers runs them in one process group; without a group-kill (Windows)
+  // the kill switch could not stop them, so refuse such a workflow there at creation, not mid-run.
+  if (process.platform === 'win32' && flow.steps.some((s) => s.by.length > 1 && s.by.every((r) => (flow.roles[r]?.edits || flow.roles[r]?.reviews) && (s.reads || !flow.roles[r]?.edits)))) throw new Error('A step with two or more reviewers runs them in one process group, which this build cannot stop safely on Windows. Give each such step a single reviewer.');
   // Fail fast: a "never allow" guardrail no assigned worker can be kept from would make a job that can
   // never take a step. Refuse to create it, rather than create a job that is stuck from birth.
   const gaps = unenforceableDeny(top, does, guard);
@@ -442,7 +451,7 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
       pick: picker,
       tell,
       owner: h.gen, // only this owner may step a managed job; the guard in step() enforces it
-      permit: (worker) => guardCheck(id, worker) ?? capacityBlock(id, worker), // guardrails first, then account capacity, before the worker runs
+      permit: (worker) => { for (const w of Array.isArray(worker) ? worker : [worker]) { const g = guardCheck(id, w); if (g) return g; } return capacityBlock(id, worker); }, // guardrails for every worker first, then account capacity for the whole list, before any runs
       ready: () => refreshAccounts(id).catch(() => {}), // refresh stale account readings before each step, so a metered agent is measured rather than stalled
       capMinutes: (run) => { const b = manageOf(id)?.budget; return b?.minutes ? Math.max(1, b.minutes - run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60) : undefined; },
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),
