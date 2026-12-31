@@ -271,6 +271,7 @@ function looksSecret(p) {
   if (/\.(pem|key|p12|pfx|keystore|jks|ppk|asc)$/i.test(base)) return true;
   if (/(^|[._-])(id_(rsa|dsa|ecdsa|ed25519)|deploy_key)$/.test(base)) return true;
   if (/_key$/.test(base) && !/\.pub$/.test(base)) return true;
+  if (/\.tfvars$/.test(base)) return true;
   if (/(adminsdk|service-account)[^/]*\.json$/i.test(base)) return true;
   if (/^credentials$/.test(base) || /credentials[^/]*\.(json|ya?ml|ini)$/i.test(base)) return true;
   return false;
@@ -297,7 +298,7 @@ function snapshot(root, head) {
   if (git(root, ['add', '-f', '--', ...add], { env, maxBuffer: 1 << 28 }).status !== 0) stop('Could not stage the setup files for the job');
   const staged = (git(root, ['diff', '--cached', '--name-only', '-z'], { env }).stdout || '').split('\0').filter(Boolean);
   const secret = staged.filter(looksSecret);
-  if (secret.length) git(root, ['rm', '--cached', '-q', '--', ...secret], { env });
+  if (secret.length && git(root, ['rm', '--cached', '-q', '--', ...secret], { env }).status !== 0) stop('Could not hold a secret-looking file out of the job snapshot');
   const tree = git(root, ['write-tree'], { env });
   if (tree.status !== 0) stop('Could not snapshot the setup for the job');
   const name = git(root, ['config', 'user.name']).stdout.trim();

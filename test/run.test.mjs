@@ -240,7 +240,7 @@ test('the snapshot captures a gitignored setup path but holds back secrets under
   const dir = project({ 'AGENTS.md': '# x\n', 'a.txt': 'one\n', '.gitignore': 'CLAUDE.md\nfactory/roles/\n' });
   for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
   const head = git(dir, 'rev-parse', 'HEAD');
-  for (const [f, t] of Object.entries({ 'CLAUDE.md': '@AGENTS.md\n', 'factory/factory.json': '{"dispatcher":1,"name":"news"}', 'factory/roles/lead.md': role(''), 'factory/roles/writer.md': role('edits: yes\n'), 'factory/roles/editor.md': role('reviews: yes\n'), 'factory/workflows/page.md': page, 'factory/secret.key': 'PRIVATE\n' })) {
+  for (const [f, t] of Object.entries({ 'CLAUDE.md': '@AGENTS.md\n', 'factory/factory.json': '{"dispatcher":1,"name":"news"}', 'factory/roles/lead.md': role(''), 'factory/roles/writer.md': role('edits: yes\n'), 'factory/roles/editor.md': role('reviews: yes\n'), 'factory/workflows/page.md': page, 'factory/secret.key': 'PRIVATE\n', 'factory/prod.tfvars': 'token="x"\n' })) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t);
   }
   const out = spawnSync(process.execPath, [CLI, 'run', 'go', '--workflow', 'page'], { cwd: dir, encoding: 'utf8', env: { ...process.env, DISPATCHER_HOME: home } });
@@ -256,6 +256,7 @@ test('the snapshot captures a gitignored setup path but holds back secrets under
   assert.ok(fs.existsSync(path.join(home, 'runs', id, 'work', 'factory', 'roles', 'writer.md')), 'the worktree holds the roles');
   // The secret under the factory is held back.
   assert.equal(inBase('factory/secret.key'), false, 'a secret under the factory is not in the base');
+  assert.equal(inBase('factory/prod.tfvars'), false, 'a .tfvars under the factory is not in the base');
 });
 
 test('a hook that calls us sends no commit to the person\'s branch, and a branch called dispatcher is no obstacle', () => {
