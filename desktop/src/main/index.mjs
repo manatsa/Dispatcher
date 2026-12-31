@@ -375,12 +375,12 @@ app.whenReady().then(() => {
   // Add a standard workflow to a project's factory, or edit one in place, from the New-job dialog.
   // The engine pieces workflow.mjs needs, resolved once per call: a project root (repo top) and its home.
   const wfEng = async () => {
-    const { readInside, git } = await engine('read.mjs');
+    const { readInside, git, place } = await engine('read.mjs');
     const { HOMES, KINDS, isFactory, readFactory } = await engine('factory.mjs');
     const { flowsOf } = await engine('flow.mjs');
     const { DEFAULT } = await engine('standard.mjs');
     const { planWorkflow, put } = await engine('base.mjs');
-    return { readInside, git, HOMES, KINDS, isFactory, readFactory, flowsOf, DEFAULT, planWorkflow, put };
+    return { readInside, git, place, HOMES, KINDS, isFactory, readFactory, flowsOf, DEFAULT, planWorkflow, put };
   };
   const wfRoot = (f, eng) => { const repo = repoOf(f, eng.git); if (!repo) throw new Error('This folder is not a Git repository yet.'); return repo.root; };
   ipcMain.handle('workflow-templates', async () => templateList(await wfEng()));

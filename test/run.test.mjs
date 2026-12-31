@@ -231,6 +231,39 @@ test('a workflow job runs from a snapshot when the factory is not committed, lea
   assert.equal(git(dir, 'show', `${base}:a.txt`), 'one', 'the base keeps the committed app file, not the dirty copy');
 });
 
+test('a committed factory runs from HEAD, and an on-disk edit snapshots only the factory, not gitignored files under it', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-home-'));
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: process.execPath, run: { builder: ['-e', BUILD, '{task}'], reviewer: ['-e', READ, '{task}'] } }] }));
+  const role = (m) => `---\nname: R\ndoes: works\n${m}---\n`;
+  const page = '---\nname: Page\ndoes: a\nstarts: b\ndone: c\n---\n## Write\n- By: writer\n- Next: read, when done\n## Read\n- By: editor\n- Next: publish, when fine\n## Publish\n- By: lead\n';
+  // Commit the app AND the whole factory, with a .gitignore of two files the person keeps under it.
+  const dir = project({ 'AGENTS.md': '# x\n', 'a.txt': 'one\n', '.gitignore': 'factory/private.txt\nfactory/.DS_Store\n', 'factory/factory.json': '{"dispatcher":1,"name":"news"}', 'factory/roles/lead.md': role(''), 'factory/roles/writer.md': role('edits: yes\n'), 'factory/roles/editor.md': role('reviews: yes\n'), 'factory/workflows/page.md': page });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  const head = git(dir, 'rev-parse', 'HEAD');
+  const run = (task) => spawnSync(process.execPath, [CLI, 'run', task, '--workflow', 'page'], { cwd: dir, encoding: 'utf8', env: { ...process.env, DISPATCHER_HOME: home } });
+  const runs = () => fs.readdirSync(path.join(home, 'runs'));
+  const baseOf = (id) => JSON.parse(fs.readFileSync(path.join(home, 'runs', id, 'task.json'), 'utf8')).base;
+  // Unchanged committed factory: the job runs straight from HEAD, no throwaway commit.
+  const first = run('alpha');
+  assert.equal(runs().length, 1, first.stderr);
+  const id1 = runs()[0];
+  assert.equal(baseOf(id1), head, 'an unchanged committed factory runs from HEAD');
+  // Edit the factory on disk and drop two gitignored files under the home.
+  fs.appendFileSync(path.join(dir, 'factory/workflows/page.md'), '\nMore.\n');
+  fs.writeFileSync(path.join(dir, 'factory/private.txt'), 'keep this out\n');
+  fs.writeFileSync(path.join(dir, 'factory/.DS_Store'), 'junk\n');
+  run('beta');
+  const id2 = runs().find((x) => x !== id1);
+  const base = baseOf(id2);
+  assert.notEqual(base, head, 'an edited factory snapshots');
+  assert.equal(git(dir, 'rev-parse', `${base}^`), head);
+  const inBase = (f) => spawnSync('git', ['-C', dir, 'cat-file', '-e', `${base}:${f}`]).status === 0;
+  assert.match(git(dir, 'show', `${base}:factory/workflows/page.md`), /More\./, 'the edit is in the base');
+  assert.equal(inBase('factory/private.txt'), false, 'a gitignored file under the factory is NOT pulled in');
+  assert.equal(inBase('factory/.DS_Store'), false, 'nor a gitignored junk file');
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head, 'HEAD untouched');
+});
+
 test('the snapshot captures a gitignored setup path but holds back secrets under the factory', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-home-'));
   fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: process.execPath, run: { builder: ['-e', BUILD, '{task}'], reviewer: ['-e', READ, '{task}'] } }] }));

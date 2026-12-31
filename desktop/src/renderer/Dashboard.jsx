@@ -549,12 +549,12 @@ function WorkflowEditor({ folder, onClose, onChanged }) {
   const pickEdit = (file) => { setEditFile(file); const w = list.find((x) => x.file === file); setText(w?.text ?? ''); setPrev(w?.text ?? null); setErr(null); setMsg(null); };
   const doAdd = async () => {
     setBusy(true); setErr(null); setMsg(null);
-    try { const r = await api.workflowAdd(folder, addId); setMsg(`${r.done.length ? `Added ${r.done.join(', ')}.` : 'Those pages were already here.'}${r.runs ? ' A job can run it now.' : ''}`); await refresh(); onChanged?.(r.state); }
+    try { const r = await api.workflowAdd(folder, addId); const refused = r.refused?.length ? ` Could not write ${r.refused.map((x) => x.file).join(', ')}.` : ''; setMsg(`${r.done.length ? `Added ${r.done.join(', ')}.` : 'Those pages were already here.'}${refused}${r.runs ? ' A job can run it now.' : ''}`); await refresh(); onChanged?.(r.state); }
     catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
   };
   const doSave = async () => {
     setBusy(true); setErr(null); setMsg(null);
-    try { const r = await api.workflowSave(folder, editFile, text, prev); setPrev(text); setMsg(r.runs ? 'Saved. A job can run it now.' : 'Saved, but no step is done by a role that edits or reviews, so a job still can’t run it.'); await refresh(); onChanged?.(r.state); }
+    try { const r = await api.workflowSave(folder, editFile, text, prev); setPrev(r.text ?? text); if (r.text != null) setText(r.text); setMsg(r.runs ? 'Saved. A job can run it now.' : 'Saved, but no step is done by a role that edits or reviews, so a job still can’t run it.'); await refresh(); onChanged?.(r.state); }
     catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
   };
 

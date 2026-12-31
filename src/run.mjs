@@ -283,7 +283,7 @@ function looksSecret(p) {
 // them are held back. Returns HEAD unchanged when those paths add nothing new (nothing to snapshot),
 // so a committed, unedited factory runs straight from HEAD. Throws (stop) on a git failure, so a job
 // never starts silently without its factory.
-function snapshot(root, head, add) {
+function snapshot(root, head, add, force) {
   // A private index, so the person's own index is never touched. shortcut: left in the OS temp dir;
   // removing it here would be the one unlink src/ must never contain, and the OS reclaims it. Upgrade
   // only if these accumulate enough to matter.
@@ -291,10 +291,11 @@ function snapshot(root, head, add) {
   const env = { GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: '0' };
   if (git(root, ['read-tree', head], { env }).status !== 0) stop('Could not read this project to set up the job');
   const present = add.filter((p) => fs.existsSync(path.join(root, p)));
-  // -f so a gitignored setup path (a common .gitignore of CLAUDE.md, or of the factory folder) is
-  // still captured: a plain `git add` of a named ignored path fails or silently skips it, which would
-  // leave the job's worktree with no factory to read. This base is throwaway, never the person's branch.
-  if (present.length && git(root, ['add', '-f', '--', ...present], { env, maxBuffer: 1 << 28 }).status !== 0) stop('Could not stage the setup files for the job');
+  // force (-f) only for the uncommitted-setup case, where a .gitignore of CLAUDE.md or of the factory
+  // folder would otherwise leave the job's worktree with no factory. For a committed factory we must
+  // NOT force: a gitignored file under the home (a private.txt the person keeps there) stays out of the
+  // throwaway commit, branch and worktree. This base is throwaway, never the person's branch.
+  if (present.length && git(root, ['add', ...(force ? ['-f'] : []), '--', ...present], { env, maxBuffer: 1 << 28 }).status !== 0) stop('Could not stage the setup files for the job');
   const staged = (git(root, ['diff', '--cached', '--name-only', '-z'], { env }).stdout || '').split('\0').filter(Boolean);
   const secret = staged.filter(looksSecret);
   if (secret.length && git(root, ['rm', '--cached', '-q', '--', ...secret], { env }).status !== 0) stop('Could not hold a secret-looking file out of the job snapshot');
@@ -317,8 +318,9 @@ export function baseFor(root) {
   const head = git(root, ['rev-parse', '--verify', '-q', 'HEAD']).stdout.trim();
   if (!head) stop('This project has no commit yet. A job runs from a commit, so make one first (your code and the setup together), then start the job.');
   const home = HOMES.find((h) => isFactory(readInside(root, `${h}/factory.json`)));
-  const add = headHasFactory(root) ? (home ? [home] : []) : ['AGENTS.md', 'CLAUDE.md', home].filter(Boolean);
-  return snapshot(root, head, add);
+  const committed = headHasFactory(root);
+  const add = committed ? (home ? [home] : []) : ['AGENTS.md', 'CLAUDE.md', home].filter(Boolean);
+  return snapshot(root, head, add, !committed);
 }
 
 export function start(dir, task, { now = new Date(), ...more } = {}) {

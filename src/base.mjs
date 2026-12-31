@@ -107,13 +107,23 @@ export function planWorkflow(dir, home, run, id) {
   const list = KINDS.flatMap((k) => { try { return fs.readdirSync(path.join(dir, home, k)).map((f) => `${k}/${f}`); } catch { return []; } })
     .filter((f) => { try { return fs.statSync(path.join(dir, home, f)).isFile(); } catch { return false; } });
   const have = readFactory(list, (f) => readInside(dir, `${home}/${f}`));
-  const want = new Set([work.file]);
-  for (const s of work.steps) {
-    for (const r of s.by) if (!have.roles.has(r) && DEFAULT.roles.has(r)) want.add(DEFAULT.roles.get(r).file);
-    for (const x of s.uses ?? []) if (!have.extensions.has(x) && DEFAULT.extensions.has(x)) want.add(DEFAULT.extensions.get(x).file);
-  }
+  // Collect the pages the workflow needs that the project lacks, and follow an added role's own
+  // `reaches` — a role page is faulty if it reaches an extension that isn't there, so adding the role
+  // must bring those extensions too, or adding this workflow would break the whole factory.
+  const roles = new Set(); const exts = new Set();
+  const addExt = (x) => { if (!have.extensions.has(x) && DEFAULT.extensions.has(x)) exts.add(x); };
+  const addRole = (r) => { if (have.roles.has(r) || !DEFAULT.roles.has(r) || roles.has(r)) return; roles.add(r); for (const x of DEFAULT.roles.get(r).reaches ?? []) addExt(x); };
+  for (const s of work.steps) { for (const r of s.by) addRole(r); for (const x of s.uses ?? []) addExt(x); }
+  const want = [work.file, ...[...roles].map((r) => DEFAULT.roles.get(r).file), ...[...exts].map((x) => DEFAULT.extensions.get(x).file)];
   const doesOf = (f) => [...DEFAULT.roles.values(), ...DEFAULT.workTypes.values(), ...DEFAULT.extensions.values()].find((x) => x.file === f)?.does ?? 'part of the workflow';
-  return [...want].map((f) => ({ file: `${home}/${f}`, text: template(f, { run }), why: doesOf(f) }));
+  const files = want.map((f) => ({ file: `${home}/${f}`, text: template(f, { run }), why: doesOf(f) }));
+  // The audit never writes a broken factory: validate the pages overlaid on what is on disk, and refuse
+  // the whole add if that would leave a fault (disk-first, so a fault stops every job at once).
+  const overlay = new Map(files.map((f) => [f.file.slice(home.length + 1), f.text]));
+  const vlist = [...new Set([...list, ...overlay.keys()])];
+  const faulty = readFactory(vlist, (f) => (overlay.has(f) ? overlay.get(f) : readInside(dir, `${home}/${f}`))).problems[0];
+  if (faulty) throw new Error(`Adding "${id}" would leave the factory with a fault, so nothing was added: ${faulty.file}: ${faulty.message}`);
+  return files;
 }
 
 // 'wx' makes a new file or fails: it can't replace one, and it follows no link at the end of the path.
