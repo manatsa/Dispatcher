@@ -18,13 +18,20 @@ if (!reviewers.length) process.exit(0); // an empty or partial spec starts nothi
 const done = (rec) => { try { fs.writeSync(spec.doneFd, `${JSON.stringify(rec)}\n`); } catch { /* the kill matters more than the record */ } };
 let left = reviewers.length;
 const over = () => { if (--left <= 0) process.exit(0); };
+// A reviewer past its time ends the WHOLE crew: a step is joined, so one slow reviewer already fails it.
+// Kill this leader's own process group, not just the child — the child may have spawned a shell and tools
+// that a plain child.kill() would leave running (and orphan once the leader exits). The leader ignores
+// SIGTERM (above), so it outlives the reviewers long enough to record the timeout, then the group SIGKILL
+// takes it down with the rest.
+let killing = false;
+const killAll = () => { if (killing) return; killing = true; try { process.kill(-process.pid, 'SIGTERM'); } catch { /* gone */ } setTimeout(() => { try { process.kill(-process.pid, 'SIGKILL'); } catch { /* gone */ } }, 2000); };
 for (const [k, r] of reviewers.entries()) {
   let child;
+  let settled = false;
+  const settle = (rec) => { if (settled) return; settled = true; done(rec); over(); }; // one done line per reviewer: a timeout record is not overwritten by the kill's exit
   try { child = spawn(r.file, r.args, { cwd: r.cwd, env: r.env, stdio: ['ignore', r.outFd, r.logFd] }); } // not detached: the reviewer joins this leader's group
-  catch (e) { done({ k, code: null, signal: null, error: String(e?.message ?? e) }); over(); continue; }
-  // Each reviewer keeps its own time cap: run.mjs's finish() caps the whole leader, but a quick reviewer
-  // paired with a slow one must not inherit the slow one's budget.
-  const cap = r.minutes > 0 ? setTimeout(() => { try { child.kill('SIGTERM'); } catch { /* gone */ } setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, 2000); }, r.minutes * 60000) : null;
-  child.on('error', (e) => { if (cap) clearTimeout(cap); done({ k, code: null, signal: null, error: String(e?.message ?? e) }); over(); });
-  child.on('exit', (code, signal) => { if (cap) clearTimeout(cap); done({ k, code, signal }); over(); });
+  catch (e) { settle({ k, code: null, signal: null, error: String(e?.message ?? e) }); continue; }
+  const cap = r.minutes > 0 ? setTimeout(() => { settle({ k, code: null, signal: null, timeout: true, error: `ran past its ${r.minutes} minutes` }); killAll(); }, r.minutes * 60000) : null;
+  child.on('error', (e) => { if (cap) clearTimeout(cap); settle({ k, code: null, signal: null, error: String(e?.message ?? e) }); });
+  child.on('exit', (code, signal) => { if (cap) clearTimeout(cap); settle({ k, code, signal }); });
 }

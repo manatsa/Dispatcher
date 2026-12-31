@@ -451,7 +451,15 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
       pick: picker,
       tell,
       owner: h.gen, // only this owner may step a managed job; the guard in step() enforces it
-      permit: (worker) => { for (const w of Array.isArray(worker) ? worker : [worker]) { const g = guardCheck(id, w); if (g) return g; } return capacityBlock(id, worker); }, // guardrails for every worker first, then account capacity for the whole list, before any runs
+      permit: (worker) => { // guardrails for every worker first, then budget lookahead for a crew, then account capacity, before any runs
+        const list = Array.isArray(worker) ? worker : [worker];
+        for (const w of list) { const g = guardCheck(id, w); if (g) return g; }
+        // The gate's budget check runs before a step and can't see a crew's size; a crew of N would overshoot
+        // a step budget by N-1 (gate allows at used < budget, then N reviewers land). Count the crew here.
+        const b = list.length > 1 ? manageOf(id)?.budget : null;
+        if (b?.steps) { const used = load(id).steps.reduce((t, s) => t + (s.crew?.length ?? 1), 0); if (used + list.length > b.steps) return `step budget reached (${used}/${b.steps})`; }
+        return capacityBlock(id, worker);
+      },
       ready: () => refreshAccounts(id).catch(() => {}), // refresh stale account readings before each step, so a metered agent is measured rather than stalled
       capMinutes: (run) => { const b = manageOf(id)?.budget; return b?.minutes ? Math.max(1, b.minutes - run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60) : undefined; },
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),

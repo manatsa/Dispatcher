@@ -377,11 +377,12 @@ export async function crew(run, team, { more, judge, owner, cap } = {}) {
     const bad = !code ? 'did not finish' : code.error ? line(code.error) : (code.code ?? code.signal) !== 0 ? `ended with code ${code.code ?? code.signal}` : !md ? 'said nothing at the end' : '';
     const j = bad ? {} : (judge?.(md, { changed: !same }) ?? {});
     const why = bad || j.why || '';
-    return { worker: t.worker.name, role: t.role, agent: t.worker.agent, handover: md, ...(j.next ? { next: j.next } : {}), ...(j.ask ? { ask: j.ask } : {}), ok: !why, why };
+    return { worker: t.worker.name, role: t.role, agent: t.worker.agent, handover: md, ...(j.next ? { next: j.next } : {}), ...(j.ask ? { ask: j.ask } : {}), ...(code?.timeout ? { timeout: true } : {}), ok: !why, why };
   });
   const stopped = r.why === 'you' || fs.existsSync(at('stop'));
   const order = run.flow.steps.map((s) => s.id).concat('end');
-  const failed = parts.find((p) => !p.ok);
+  // A timeout brought the whole crew down, so report it ahead of the siblings it cut short ("did not finish").
+  const failed = parts.find((p) => p.timeout) ?? parts.find((p) => !p.ok);
   const asked = parts.find((p) => p.ask);
   const routed = parts.filter((p) => p.next).map((p) => p.next).sort((a, b) => order.indexOf(a) - order.indexOf(b));
   const why = r.why === 'time' ? `stopped after ${minutes} minutes` : r.why === 'you' ? 'was stopped by you' : stopped ? 'was stopped' : !same ? (before && after ? 'a reviewer changed files, so this review does not count' : 'Git could not compare the files, so this review does not count') : failed ? `${failed.worker}: ${failed.why}` : !parts.some((p) => p.ask || p.next) ? 'no reviewer said where the work goes next' : '';

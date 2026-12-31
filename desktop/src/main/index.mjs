@@ -7,6 +7,10 @@ import { asFolder } from './lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
+// The swarm icon. Packaged, electron-builder bakes build/icon.* into the app bundle; running
+// unpackaged (dev), nothing sets the Dock or window icon, so point at the source PNG ourselves.
+const ICON = resolve(here, '..', '..', 'build', 'icon.png');
+
 // Serve the packaged renderer over app://, not file://: Chromium blocks ES-module
 // <script> over file://, which is what left the window blank once packaged.
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }]);
@@ -64,11 +68,13 @@ async function driveTick() {
 }
 
 function createWindow() {
+  if (process.platform === 'darwin' && app.dock && fs.existsSync(ICON)) app.dock.setIcon(ICON);
   const win = new BrowserWindow({
     width: 1100,
     height: 760,
     show: false,
     backgroundColor: '#17171c',
+    ...(fs.existsSync(ICON) ? { icon: ICON } : {}),
     webPreferences: {
       sandbox: true,
       contextIsolation: true,

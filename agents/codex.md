@@ -22,13 +22,16 @@ How Codex does what [the standard](../STANDARD.md) asks. Checked against https:/
   starts a server fails there, and that says nothing about the project. Put it under "Waiting on you": they can let that one command run outside the sandbox.
   Never make the check skip that part, and never switch network access on without their yes.
 - Network is governed by the sandbox itself, enforced by Seatbelt on macOS and bubblewrap on Linux/WSL2 (learn.chatgpt.com/docs/sandboxing,
-  seen on 2026-12-31). `sandbox_mode` is one of `read-only`, `workspace-write` or `danger-full-access`; the reviewer run above uses `read-only`,
-  which allows no network. Inside `workspace-write`, outbound network is controlled by `sandbox_workspace_write.network_access` (a boolean:
-  "Allow outbound network access inside the workspace-write sandbox"), and `danger-full-access` removes the boundary. There is no `--network`
-  CLI flag — it is a config key — and the pages do not state the `network_access` default in writing, so a `deny: network` guardrail would have
-  to pin `read-only`, or write `network_access = false`, per step; it is not yet wired into `enforce`, so for now network stays an "ask me first"
-  class, not a "never allow" one. No `codex sandbox` or `codex debug` subcommand that runs a command under the sandbox without a model call was
-  found on these pages.
+  seen on 2026-12-31). `sandbox_mode` is one of `read-only`, `workspace-write` or `danger-full-access`; inside `workspace-write`, outbound
+  network is a config key, `sandbox_workspace_write.network_access`, which `codex exec` can override per run with `-c
+  sandbox_workspace_write.network_access=false` (there is no `--network` flag). The docs do not state that key's default in writing. A probe of
+  the installed CLI settles the behaviour: `codex sandbox -- node -e '…net.connect…'` (codex-cli 0.154.0, macOS, no model call) is refused with
+  `EPERM` — so the Seatbelt shell sandbox blocks a shell command's direct outbound socket by default (seen on 2026-12-31).
+- Even so, a `deny: network` guardrail is NOT wired into `enforce`, and network stays an "ask me first" class, not a "never allow" one. The
+  reason is honest promising: the sandbox bounds the shell commands the model runs, but Codex's own model-side tools (its web search / fetch)
+  are not shell commands under that sandbox, so pinning the shell network off would not actually cut Codex off from the network. A guardrail that
+  says "never network" must hold for the whole agent, not just its shell, so until that is confirmed per tool it is not claimed. (`codex sandbox`
+  does run a command under the sandbox with no model call, useful for such probes.)
 
 ## What the audit reads
 

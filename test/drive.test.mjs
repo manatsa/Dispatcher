@@ -116,8 +116,13 @@ test('a plain run (no owner) parks a two-reviewer step instead of fanning out', 
   const r = spawnSync(process.execPath, [cli, 'run', 'make a page', '--workflow', 'page', '--with', 'w'], { cwd: dir, env: { ...process.env, DISPATCHER_HOME: home }, encoding: 'utf8' });
   assert.match(r.stderr + r.stdout, /is for editor, auditor/, `a plain run should park the crew step, not fan out: ${r.stderr}`);
   const runDir = path.join(home, 'runs', fs.readdirSync(path.join(home, 'runs'))[0]);
+  const id = path.basename(runDir);
   const stepFiles = fs.readdirSync(runDir);
   assert.ok(!stepFiles.some((f) => /^\d+\.0\.md$/.test(f)), 'no crew step files were written on a plain run');
+  // The park tells the person to move it on with `--next <step>`; that path must still reach the gate,
+  // even though works()/doerOf now treat the multi-reviewer step as an agent's.
+  const on = spawnSync(process.execPath, [cli, 'run', '--on', id, '--next', 'publish'], { cwd: dir, env: { ...process.env, DISPATCHER_HOME: home }, encoding: 'utf8' });
+  assert.match(on.stderr + on.stdout, /Publish/, `--next publish should skip the parked crew step and reach the Publish gate: ${on.stderr}`);
 });
 
 test('when two reviewers disagree, the earliest step (the send-back) wins', async () => {
@@ -136,6 +141,60 @@ test('when two reviewers disagree, the earliest step (the send-back) wins', asyn
   const check = load(id).steps.find((s) => s.step === 'check');
   assert.ok(check?.crew?.length === 2, `the check step did not run as a crew: ${JSON.stringify(check)}`);
   assert.equal(check.next, 'write', 'the send-back (earliest step) wins over the publish route');
+});
+
+test('a crew with a missing worker writes no half-step, so the job is not wedged (and resumes once restored)', async () => {
+  const o = await import('../src/orchestrate.mjs');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-miss-'));
+  const node = (js) => ['-e', `const fs=require('fs');const told=process.argv[1];${js}`, '{task}'];
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [
+    { name: 'w', command: process.execPath, run: { builder: node("console.log('b')"), reviewer: node("console.log('Reads clean')") } },
+    { name: 'gone', command: '/nonexistent/reviewer-x', run: { builder: node("console.log('b')"), reviewer: node("console.log('x')") } }, // its program is not installed
+  ] }));
+  const dir = project({ ...FILES, 'factory/roles/auditor.md': role('reviews: yes\n') });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  process.env.DISPATCHER_HOME = home;
+  const { id } = startManaged(dir, 'a reviewed page', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  const run = load(id);
+  const w = workers(AGENTS, dir).find((x) => x.name === 'w');
+  const gone = workers(AGENTS, dir).find((x) => x.name === 'gone');
+  const h = o.acquire(id);
+  await assert.rejects(crew(run, [{ worker: w, role: 'editor', text: 'A' }, { worker: gone, role: 'auditor', text: 'B' }], { more: { step: 'check', reads: true }, owner: h.gen }), /not installed/);
+  const files = fs.readdirSync(run.at);
+  assert.ok(!files.some((f) => /^1\.start$/.test(f)), `a missing worker left a half-written step: ${files.join(', ')}`);
+  assert.ok(!files.some((f) => /^1\.pid$/.test(f)), 'a missing worker left a pid with no step');
+  // Restored: the same step now runs cleanly, so the earlier failure wedged nothing.
+  await crew(load(id), [{ worker: w, role: 'editor', text: 'A' }, { worker: w, role: 'auditor', text: 'B' }], { more: { step: 'check', reads: true }, owner: h.gen });
+  assert.ok(fs.existsSync(path.join(run.at, '1.json')), 'the step ran once the worker was restored');
+});
+
+test('a reviewer past its own time cap brings the whole crew down, grandchildren and all', async () => {
+  const o = await import('../src/orchestrate.mjs');
+  const piddir = fs.mkdtempSync(path.join(os.tmpdir(), 'pid-')); process.env.PIDDIR = piddir;
+  // Traps SIGTERM (so only the group SIGKILL ends it), spawns a SIGTERM-trapping grandchild, records both
+  // pids, prints a clean "Next: publish" then hangs forever — a reviewer that looks fine but never ends.
+  const TRAP = `process.on('SIGTERM',()=>{});const g=require('child_process').spawn(process.execPath,['-e','process.on("SIGTERM",()=>{});setInterval(()=>{},1e9)']);fs.writeFileSync(process.env.PIDDIR+'/pid-'+told,String(process.pid));fs.writeFileSync(process.env.PIDDIR+'/gc-'+told,String(g.pid));console.log('Looks fine\\nNext: publish');setInterval(()=>{},1e9)`;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-cap-'));
+  const node = (js) => ['-e', `const fs=require('fs');const told=process.argv[1];${js}`, '{task}'];
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [
+    { name: 'slow', command: process.execPath, minutes: 0.02, run: { builder: node("console.log('b')"), reviewer: node(TRAP) } }, // ~1.2s cap
+    { name: 'hang', command: process.execPath, minutes: 5, run: { builder: node("console.log('b')"), reviewer: node(TRAP) } }, // would run far longer
+  ] }));
+  const dir = project({ ...FILES, 'factory/roles/auditor.md': role('reviews: yes\n') });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  process.env.DISPATCHER_HOME = home;
+  const { id } = startManaged(dir, 'a reviewed page', { workflow: 'page', does: { writer: 'slow', editor: 'slow' }, goal: 'x' });
+  const run = load(id);
+  const slow = workers(AGENTS, dir).find((x) => x.name === 'slow');
+  const hang = workers(AGENTS, dir).find((x) => x.name === 'hang');
+  const h = o.acquire(id);
+  await crew(run, [{ worker: slow, role: 'editor', text: 'A' }, { worker: hang, role: 'auditor', text: 'B' }], { more: { step: 'check', reads: true }, owner: h.gen, judge: () => ({ next: 'publish' }) });
+  const step = load(id).steps.find((s) => s.step === 'check');
+  assert.ok(step && !step.ok, `the crew should fail when a reviewer runs past its cap: ${JSON.stringify(step)}`);
+  assert.match(step.why, /past its/, `the failure should name the timeout, not a sibling's "did not finish": ${step.why}`);
+  const pids = fs.readdirSync(piddir).map((f) => Number(fs.readFileSync(path.join(piddir, f), 'utf8')));
+  assert.ok(pids.length >= 3, `expected two reviewers and a grandchild to have recorded pids: ${pids.length}`);
+  assert.ok(await until(() => pids.every((p) => !alivePid(p)), 6000), `the timeout left a process alive: ${pids.filter(alivePid).join(', ')}`);
 });
 
 test('a failed step leaves a card the driver skips, so it is not re-run', async () => {
