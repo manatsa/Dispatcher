@@ -112,7 +112,7 @@ function RunView({ folder, jobId }) {
   const [error, setError] = useState(null);
   const host = useRef(null);
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   useEffect(() => { setAgents(null); api.agents(folder).then(setAgents).catch((e) => setError(String(e.message ?? e))); }, [folder]);
 

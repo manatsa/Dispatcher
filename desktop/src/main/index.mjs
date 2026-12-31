@@ -13,18 +13,19 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 // A Finder/Dock launch gives a GUI app a minimal PATH (no homebrew, nvm or ~/.local), so the agent
 // CLIs the user installed through their shell profile read "not installed" and nothing can run. Ask
-// the login shell for its PATH once at startup and merge it in. Packaged only — a dev run already
-// inherits the launching shell's PATH. Best-effort: on any failure keep the PATH we were given.
+// the login shell for its PATH once and merge it in. Packaged only — a dev run already inherits the
+// launching shell's PATH. Best-effort: on any failure keep the PATH we were given. Called after the
+// window is up (see whenReady), so a slow shell profile can't delay first paint; the agent list is
+// read lazily (only when the Run tab opens), well after this returns.
 function inheritShellPath() {
   if (process.platform === 'win32' || !app.isPackaged) return;
   try {
     const sh = process.env.SHELL || '/bin/zsh';
-    const out = spawnSync(sh, ['-ilc', 'echo __DP_PATH__:"$PATH"'], { encoding: 'utf8', timeout: 5000 });
+    const out = spawnSync(sh, ['-ilc', 'echo __DP_PATH__:"$PATH"'], { encoding: 'utf8', timeout: 3000 });
     const m = /__DP_PATH__:(.+)/.exec(out.stdout || '');
     if (m) process.env.PATH = [...new Set((m[1].trim() + ':' + (process.env.PATH || '')).split(':').filter(Boolean))].join(':');
   } catch { /* keep the PATH we were launched with */ }
 }
-inheritShellPath();
 
 // The swarm icon. Packaged, electron-builder bakes build/icon.* into the app bundle; running
 // unpackaged (dev), nothing sets the Dock or window icon, so point at the source PNG ourselves.
@@ -292,6 +293,10 @@ app.whenReady().then(() => {
         // lock held or the entry in `runs` (which would wedge the job's controls via refuseIfSession).
         entry.exited = true;
         clearTimeout(entry.timer); clearInterval(lease);
+        // The leader has exited, but the agent may have backgrounded a child still writing to `work`.
+        // Reap its process group before the lock frees, so the driver can't seat a worker in the same
+        // checkout alongside a survivor. (killRun does this on an explicit stop; a natural exit must too.)
+        if (proc.pid) { try { process.kill(-proc.pid, 'SIGKILL'); } catch { /* group already gone */ } }
         try { orch.release(handle); } catch { /* a reclaimer already took it */ }
         runs.delete(id);
         try { send(san.flush()); if (mainWindow) mainWindow.webContents.send('run-exit', { id, code: exitCode }); } catch { /* window went away */ }
@@ -381,6 +386,7 @@ app.whenReady().then(() => {
   ipcMain.handle('run-kill', (_e, id) => killRun(id));
 
   createWindow();
+  inheritShellPath(); // after first paint: a slow shell profile mustn't delay the window; agents are read later
   driveTimer = setInterval(driveTick, 4000);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
