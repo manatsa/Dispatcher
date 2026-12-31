@@ -289,15 +289,16 @@ app.whenReady().then(() => {
 // outlive the app. On quit, SIGTERM them and HOLD the quit until they have gone (stopRun's own
 // SIGTERM→SIGKILL escalation only fires while this process stays alive), up to a bounded wait.
 let quitting = false;
+let mayQuit = false; // set once the workers are gone (or the wait ran out): then the poll's own app.quit() is let through
 app.on('before-quit', (e) => {
   clearInterval(driveTimer);
   const o = mod.get('orchestrate.mjs'); // already loaded if any managed worker ever started
-  if (!o) return;
-  if (quitting) { e.preventDefault(); return; } // a second Cmd+Q during the hold must NOT quit early — keep holding so the escalation timer lives
+  if (!o || mayQuit) return;
+  if (quitting) { e.preventDefault(); return; } // a second Cmd+Q DURING the hold must not quit early — keep holding so the escalation timer lives
   let live = 0; try { o.stopWorkers(); live = o.survivors().length; } catch { return; }
   if (!live) return;
   e.preventDefault(); quitting = true;
   const deadline = Date.now() + 4000;
-  const t = setInterval(() => { let n = 1; try { o.stopWorkers(); n = o.survivors().length; } catch { n = 0; } if (n === 0 || Date.now() > deadline) { clearInterval(t); app.quit(); } }, 300);
+  const t = setInterval(() => { let n = 1; try { o.stopWorkers(); n = o.survivors().length; } catch { n = 0; } if (n === 0 || Date.now() > deadline) { clearInterval(t); mayQuit = true; app.quit(); } }, 300);
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

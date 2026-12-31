@@ -15,6 +15,7 @@ import { depthOf, show } from './open.mjs';
 import { frame, leftOf, SAID, soonest } from './screen.mjs';
 import { accounts, askAccount, usable } from './accounts.mjs';
 import { cards } from './board.mjs';
+import { startManaged, drive } from './orchestrate.mjs';
 import { howItWent, ownWork } from './analytics.mjs';
 import { chats } from './chats.mjs';
 import { setDepth } from './draw.mjs';
@@ -81,6 +82,8 @@ Sets up a project for coding agents, and tests it against the Dispatcher standar
                               --answer "<text>" replies to a question, --next <step> goes on after a step you did yourself
       --on <id>               go on with a task: another worker takes over, or --as reviewer reads it
                               --say "<words>" talks to its newest agent, or to that of step n with --to <n>, once it has stopped
+      --goal "<goal>"         with --workflow: a self-driving job. Dispatcher takes each step toward the goal until a person is needed
+                              --mode solo|group · --budget steps=20,minutes=10 · --guard "deny=push;ask=spend" (never-allow / ask-first). See it with ${COMMAND} board
                               "run" alone lists your tasks and workers
 
   ${COMMAND} guide [name]      print the steps for an agent to follow
@@ -219,18 +222,21 @@ async function runTask(argv) {
   // Set by a Git hook that called us, these would send every Git command of the worker to the person's own folder.
   for (const k of Object.keys(process.env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|PREFIX|OBJECT_DIRECTORY|NAMESPACE)$/.test(k)) delete process.env[k];
   const value = (flag) => { const i = argv.indexOf(flag); return i < 0 ? undefined : argv.splice(i, 2)[1] ?? ''; };
-  const [who, as, id, name, reader, answer, next, say, to] = ['--with', '--as', '--on', '--workflow', '--review-with', '--answer', '--next', '--say', '--to'].map(value);
+  const [who, as, id, name, reader, answer, next, say, to, goal, mode, budgetArg, guardArg] = ['--with', '--as', '--on', '--workflow', '--review-with', '--answer', '--next', '--say', '--to', '--goal', '--mode', '--budget', '--guard'].map(value);
   const role = as ?? 'builder';
   const wrong = argv.find((a) => a.startsWith('-'));
   if (wrong) return fail(`Unknown option ${wrong}`);
   if (!['builder', 'reviewer'].includes(role)) return fail('--as takes builder or reviewer');
+  const managed = goal !== undefined || mode !== undefined || budgetArg !== undefined || guardArg !== undefined;
+  if (managed && (name === undefined || id !== undefined)) return fail('--goal starts a self-driving job and needs --workflow <name> (not --on): the job drives the whole page toward the goal');
+  if (mode !== undefined && !['solo', 'group'].includes(mode)) return fail('--mode takes solo or group');
   if (argv.length > 1) return fail('Put the task in quotes, as one text');
   if (argv.length && !argv[0].trim()) return fail('The task is empty');
   try {
     if (say === undefined ? to !== undefined : id === undefined || [who, as, reader, answer, next].some((x) => x !== undefined)) return fail('--say goes with --on <id>, and --to <step> with it. The agent of that step answers');
     const real = workers(AGENTS, '.');
     const all = withPresets(real);
-    if (!argv.length && id === undefined) {
+    if (!argv.length && id === undefined && !managed) {
       const tasks = list().map((t) => `  ${t.id}\n    ${t.steps.map((s) => `${s.role} ${s.worker}: ${s.ok ? s.verdict ?? (s.ask ? `asks: ${s.ask}` : 'done') : s.why}`).join(' · ') || 'no step ended yet'}${t.flow && t.steps.length && whereTo(t).stop ? `\n    waits: ${whereTo(t).stop}` : ''}`);
       return console.log(lines(`Workers: ${all.map((w) => w.name).join(', ') || 'none found'}\nTasks:${tasks.length ? `\n${tasks.join('\n')}` : ' none yet'}`));
     }
@@ -272,6 +278,19 @@ async function runTask(argv) {
         const comes = doerOf(before.flow, next ?? before.steps.findLast((s) => s.ask)?.step);
         if (comes) workerFor(comes.role, comes.reads);
         byPerson(before, { answer, next });
+      }
+      if (managed) {
+        // A self-driving job: Dispatcher takes each step itself, toward the goal, until a person is
+        // needed, the budget or the kill switch stops it, or the page ends. Same drive loop the app runs.
+        const agents = new Set(Object.values(does).filter(Boolean));
+        if (mode === 'group' && agents.size < 2) return fail('--mode group needs two or more agents on the task; this workflow assigns ' + (agents.size || 'none'));
+        const taskText = argv[0] || goal; // in a self-driving job the goal is the task, so a bare task is not required
+        let job; try { job = startManaged(git('.', ['rev-parse', '--show-toplevel']).stdout.trim() || '.', taskText, { workflow: name, does, goal: goal || taskText, budget: parseBudget(budgetArg), guard: parseGuard(guardArg) }); } catch (e) { return fail(clean(e.message)); }
+        console.error(lines(`Job ${job.id}${agents.size >= 2 ? ' (group)' : ''}, goal: ${goal || taskText}\nFolder: ${job.work}`));
+        await drive(job.id, { tell: ({ worker: w, role: by, done }) => console.error(done ? `  ${done.ok ? 'done' : done.why}${done.next ? `, next: ${done.next}` : ''}` : `${by ?? 'step'}: ${w?.name ?? ''}`) });
+        const card = cards().find((x) => x.id === job.id);
+        if (card?.attention) process.exitCode = 1;
+        return console.log(lines(`${card ? `${unescape(card.label)}${card.update ? `: ${unescape(card.update).replace(/\s+/g, ' ').slice(0, 240)}` : ''}` : 'started'}\nFollow it: ${COMMAND} board. The work is in ${job.work}. Nothing was pushed, merged or put live by Dispatcher.`));
       }
       task ??= start('.', argv[0], { flow, does });
       if (task.left) console.error('Your changes that are not committed are not part of this task.');
@@ -362,9 +381,24 @@ async function openAll(argv, view) {
 const COLOURS = { green: 32, red: 31, yellow: 33, violet: 35, dim: 90 };
 const paint = (s, colour) => (process.stdout.isTTY && !process.env.NO_COLOR ? `\x1b[${COLOURS[colour]}m${s}\x1b[0m` : s);
 
+// --budget "steps=20,minutes=10" → { steps: 20, minutes: 10 } (only positive finite values kept).
+function parseBudget(str) {
+  const out = {};
+  for (const part of (str ?? '').split(/[,;]/)) { const [k, v] = part.split('='); const key = k?.trim(); if (['steps', 'minutes'].includes(key)) { const n = Number(v); if (Number.isFinite(n) && n > 0) out[key] = n; } }
+  return out;
+}
+// --guard "deny=push;ask=spend,network" → { deny: ['push'], ask: ['spend','network'] }, or null.
+function parseGuard(str) {
+  if (str === undefined) return null;
+  const out = { deny: [], ask: [] };
+  const ok = (c) => /^[a-z][a-z-]{0,20}$/.test(c);
+  for (const part of str.split(';')) { const [k, v] = part.split('='); const key = k?.trim(); if (['deny', 'ask'].includes(key) && v) { const cs = v.split(',').map((s) => s.trim()).filter(Boolean); if (cs.some((c) => !ok(c))) throw new Error('a guardrail class is 1–21 lowercase letters or hyphens'); out[key] = cs; } }
+  return out.deny.length || out.ask.length ? out : null;
+}
+
 // The same job cards the desktop dashboard shows, listed for the terminal. Read-only: it drives
 // nothing. Managed jobs only — ad-hoc `run` sessions are not tracked jobs.
-const unescape = (s) => String(s).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+const unescape = (s) => String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); // &amp; last, else &amp;lt; would decode twice
 async function showBoard(argv) {
   if (argv.some((a) => a !== '--json')) return fail('board takes only --json');
   const jobs = cards().filter((c) => c.managed);

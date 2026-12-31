@@ -295,13 +295,23 @@ export function accountsFor(worker, rows = accounts()) {
 const CAP_FRESH = 6 * 60 * 60 * 1000;
 // 'exempt' (no metered account — a plain tool), 'ok' (a fresh reading with headroom), 'full' (fresh or
 // definitive, none has room), or 'unknown' (only stale/asking readings — blocked unless opted in).
+const freshAccount = (a, now = Date.now()) => worst(a) >= 0 && Number.isFinite(a.at) && now - a.at < CAP_FRESH && !['out', 'gone', 'late'].includes(a.state);
 export function capacityOf(worker, rows = accounts(), now = Date.now()) {
   const mine = accountsFor(worker, rows);
   if (!mine.length) return 'exempt';
-  const fresh = (a) => worst(a) >= 0 && Number.isFinite(a.at) && now - a.at < CAP_FRESH && !['out', 'gone', 'late'].includes(a.state);
-  if (mine.some((a) => fresh(a) && worst(a) < FULL)) return 'ok';
-  if (mine.some((a) => fresh(a) || ['out', 'gone'].includes(a.state))) return 'full';
+  if (mine.some((a) => freshAccount(a, now) && worst(a) < FULL)) return 'ok';
+  if (mine.some((a) => freshAccount(a, now) || ['out', 'gone'].includes(a.state))) return 'full';
   return 'unknown';
+}
+// Record (or, with account=null, clear) the account this job's slot draws on, so claimHeadroom counts
+// it. Cheap no-op when already set, so the common exempt tick takes no lock.
+function noteAccount(id, account, cap = 64) {
+  for (let k = 0; k < cap; k += 1) { const rec = readJson(slotFile(k)); if (rec?.id === id) { if ((rec.account ?? null) === (account ?? null)) return; break; } }
+  try {
+    withSchedLock(() => {
+      for (let k = 0; k < cap; k += 1) { const rec = readJson(slotFile(k)); if (rec?.id === id) { const n = { ...rec }; if (account) n.account = account; else delete n.account; writeAtomic(slotFile(k), n); return; } }
+    }, { tries: 20 });
+  } catch { /* transient lock contention; next tick records it */ }
 }
 const RESERVE = 15; // percent of an account to keep in reserve for each other job already drawing on it
 // Reserve headroom for this job on one account, under the scheduler lock so two jobs can't both take
@@ -310,7 +320,7 @@ const RESERVE = 15; // percent of an account to keep in reserve for each other j
 export function claimHeadroom(id, account, used, cap = 64) {
   return withSchedLock(() => {
     let others = 0; let mine = -1;
-    for (let k = 0; k < cap; k += 1) { const rec = readJson(slotFile(k)); if (!rec) continue; if (rec.id === id) mine = k; else if (rec.account === account && !holderGone(rec)) others += 1; }
+    for (let k = 0; k < cap; k += 1) { const rec = readJson(slotFile(k)); if (!rec) continue; if (rec.id === id) mine = k; else if (rec.account === account && (!holderGone(rec) || runnersOf(rec.id).length > 0)) others += 1; } // an orphan still running on the account is still draining it
     if (used + RESERVE * others >= FULL) return false;
     if (mine >= 0) { const rec = readJson(slotFile(mine)); writeAtomic(slotFile(mine), { ...rec, account }); }
     return true;
@@ -320,16 +330,19 @@ export function claimHeadroom(id, account, used, cap = 64) {
 // Why this worker may not run now on capacity grounds (permit seam — the worker is known).
 function capacityBlock(id, worker) {
   const v = capacityOf(worker);
-  if (v === 'exempt') { clearHold(id); return null; }
+  if (v === 'exempt') { noteAccount(id, null); clearHold(id); return null; }
   if (v === 'full') { setHold(id, `every account for "${worker.name}" is used up for now`); return 'used up for now'; }
   if (v === 'unknown') {
+    noteAccount(id, null); // not drawing a measured account while it waits
     if (manageOf(id)?.capacityOptIn) return null; // the person accepted running an agent whose usage can't be measured
     return askPermission(id, worker, ['usage'], (w) => `"${w.name}"'s usage can't be measured. Run it anyway?`);
   }
-  // 'ok': a fresh reading with headroom — reserve a share of it so concurrent jobs don't all drain one account.
-  const mine = accountsFor(worker).filter((a) => worst(a) >= 0);
-  const best = mine.reduce((x, y) => (worst(y) < worst(x) ? y : x));
-  if (!claimHeadroom(id, best.name, worst(best))) { setHold(id, `other jobs are already using all of "${best.name}"'s headroom`); return 'no account headroom for now'; }
+  // 'ok': reserve a share of the freshest account with headroom, so concurrent jobs don't all drain one.
+  const fresh = accountsFor(worker).filter((a) => freshAccount(a) && worst(a) < FULL);
+  if (!fresh.length) { noteAccount(id, null); clearHold(id); return null; } // 'ok' implies at least one; guard never to reduce an empty list
+  const best = fresh.reduce((x, y) => (worst(y) < worst(x) ? y : x)); // the least-used fresh account, not a stale low reading
+  let room; try { room = claimHeadroom(id, best.name, worst(best)); } catch { return 'the scheduler is busy'; } // transient lock contention: skip this tick, no lasting hold
+  if (!room) { setHold(id, `other jobs are already using all of "${best.name}"'s headroom`); return 'no account headroom for now'; }
   clearHold(id);
   return null;
 }

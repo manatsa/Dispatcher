@@ -5,7 +5,7 @@ import path from 'node:path';
 import { home, load, alive, chunk } from './run.mjs';
 import { taskOf, WORDS as LABEL } from './tasks.mjs';
 import { clean, cleanLines } from './keys.mjs';
-import { isManaged, manageOf, control, requests, ownerOf, latched, blockReason } from './orchestrate.mjs';
+import { isManaged, manageOf, control, requests, ownerOf, latched, blockReason, budgetBlock } from './orchestrate.mjs';
 
 // One word per state, and the colour family a card wears. Kept here, not in the engine's core,
 // because how a thing looks is the screen's business.
@@ -45,7 +45,7 @@ function card(t) {
     else if (c.paused) { state = 'paused'; label = 'Paused'; color = 'blue'; update = 'Paused. Resume to go on.'; }
     else if (base === 'end') { state = 'end'; label = m?.goal ? 'Goal reached — your sign-off' : 'Done'; color = 'teal'; attention = !!m?.goal; }
     else if (driving) { label = 'Driving itself'; color = 'green'; }
-    else if (blockReason(o.id, o)) { state = 'paused'; label = 'Held'; color = 'blue'; update = h(blockReason(o.id, o)); } // budget reached, or an account used up / unmeasured — say which, not a bare "Queued"
+    else if (blockReason(o.id, o)) { const r = blockReason(o.id, o); const bud = budgetBlock(o, m); state = 'paused'; label = bud ? 'Budget reached' : 'Held'; color = 'blue'; update = h(r); attention = !!bud; } // a budget cap needs a person to raise it (attention); a capacity hold clears itself (none). Say which, not a bare "Queued"
     else if (['new', 'paused', 'done'].includes(base)) { label = 'Queued'; color = 'slate'; update = m?.goal ? `Goal: ${h(m.goal).slice(0, 160)}` : update; }
   }
 

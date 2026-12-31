@@ -138,3 +138,47 @@ test('the CLI "board" command lists managed jobs and leaves ad-hoc ones out', ()
   assert.deepEqual(ids, ['100006-mng'], 'board lists only the managed job');
   assert.equal(out.jobs[0].goal, 'ship it');
 });
+
+// A real project with a tiny factory, a stub worker, and a git repo — enough for `run --goal` to
+// create a self-driving job and drive its first step.
+function stubProject() {
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'mng-proj-'));
+  const g = (...a) => spawnSync('git', a, { cwd: proj });
+  g('init', '-q'); g('config', 'user.email', 't@t.t'); g('config', 'user.name', 't');
+  fs.mkdirSync(path.join(proj, 'factory/roles'), { recursive: true });
+  fs.mkdirSync(path.join(proj, 'factory/workflows'), { recursive: true });
+  fs.writeFileSync(path.join(proj, 'factory/factory.json'), '{"dispatcher":1,"name":"news"}');
+  fs.writeFileSync(path.join(proj, 'factory/roles/writer.md'), '---\nname: writer\ndoes: writes the page\nedits: yes\n---\n');
+  fs.writeFileSync(path.join(proj, 'factory/roles/editor.md'), '---\nname: editor\ndoes: reads the page\nedits: no\nreviews: yes\n---\n');
+  fs.writeFileSync(path.join(proj, 'factory/workflows/page.md'), '---\nname: Page\ndoes: make a page\nstarts: a brief\ndone: a page\n---\n## Write\n- By: writer\n## Read\n- By: editor\n- Next: publish, when it is fine\n## Publish\n- By: writer\n- Asks: the person\n');
+  fs.writeFileSync(path.join(proj, 'README.md'), 'hi');
+  g('add', '-A'); g('commit', '-qm', 'one');
+  return proj;
+}
+
+test('the CLI "run --goal" starts a self-driving job and "board" then lists it', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mng-home-'));
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: '/bin/sh', minutes: 1, run: { builder: ['-c', 'echo wrote > out.txt', '{task}'], reviewer: ['-c', 'echo read', '{task}'] } }] }));
+  const proj = stubProject();
+  const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
+  const env = { ...process.env, DISPATCHER_HOME: home };
+  const run = spawnSync(process.execPath, [cli, 'run', '--workflow', 'page', '--goal', 'ship it', '--with', 'w'], { cwd: proj, env, encoding: 'utf8' });
+  assert.match(run.stderr + run.stdout, /goal: ship it/, run.stderr);
+  const runDirs = fs.readdirSync(path.join(home, 'runs'));
+  assert.equal(runDirs.length, 1, 'one run dir');
+  assert.ok(fs.existsSync(path.join(home, 'runs', runDirs[0], 'manage.json')), 'it is a managed job (manage.json written)');
+  const board = spawnSync(process.execPath, [cli, 'board', '--json'], { cwd: proj, env, encoding: 'utf8' });
+  const out = JSON.parse(board.stdout);
+  assert.equal(out.jobs.length, 1, 'board lists the job');
+  assert.equal(out.jobs[0].goal, 'ship it');
+});
+
+test('the CLI "run --mode group" refuses a workflow that assigns fewer than two agents', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mng-home2-'));
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: '/bin/sh', minutes: 1, run: { builder: ['-c', 'echo x', '{task}'], reviewer: ['-c', 'echo x', '{task}'] } }] }));
+  const proj = stubProject();
+  const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
+  const r = spawnSync(process.execPath, [cli, 'run', '--workflow', 'page', '--goal', 'g', '--mode', 'group', '--with', 'w'], { cwd: proj, env: { ...process.env, DISPATCHER_HOME: home }, encoding: 'utf8' });
+  assert.notEqual(r.status, 0, 'group with one agent is refused');
+  assert.match(r.stderr + r.stdout, /two or more agents/);
+});
