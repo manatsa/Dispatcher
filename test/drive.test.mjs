@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf, claimHeadroom } from '../src/orchestrate.mjs';
+import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf, claimHeadroom, capacityBlock, adopt } from '../src/orchestrate.mjs';
 import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
 import { load } from '../src/run.mjs';
@@ -330,4 +330,44 @@ test('a missing worker becomes an attention card, not a silent retry loop', asyn
   assert.equal(r.paused, 'stuck', `a missing worker should pause the job: ${JSON.stringify(r)}`);
   assert.equal(requests(id).length, 1, 'no request was raised for the person to fix');
   assert.equal(blockReason(id, load(id)), 'waiting on you', 'the loop would keep driving a stuck job');
+});
+
+// Give the stub worker a metered agent, and hand-write a fresh usage reading, so capacity verdicts
+// run through a real drive(). A fresh reading means the refresh seam skips it — no real agent spawns.
+function meterWorker(home, used, name = 'w', now = Date.now()) {
+  const wf = path.join(home, 'workers.json');
+  const j = JSON.parse(fs.readFileSync(wf, 'utf8'));
+  j.workers[0].agent = 'claude-code';
+  fs.writeFileSync(wf, JSON.stringify(j));
+  if (used === null) return; // no reading: an unmeasured ("unknown") account
+  const at = path.join(home, 'limits', name);
+  fs.mkdirSync(at, { recursive: true });
+  const future = new Date(now + 2 * 3600e3).toISOString();
+  fs.writeFileSync(path.join(at, `${new Date(now).toISOString().slice(0, 13)}.json`), JSON.stringify({ at: now, plan: 'Pro', limits: [{ title: 'Now, 5 hours', used, resets: future, main: true }] }));
+}
+
+test('a used-up agent account holds a managed job; one with headroom drives', async () => {
+  const full = rig(WRITE, REVIEW); meterWorker(full.home, 97);
+  const idF = startManaged(full.dir, 'ship', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'g' }).id;
+  await drive(idF);
+  assert.equal(load(idF).steps.filter((s) => s.role !== 'person').length, 0, 'a used-up account takes no step');
+  assert.ok(cards().find((c) => c.id === idF).blocked, 'the held job is blocked');
+  assert.match(blockReason(idF, load(idF)) ?? '', /used up/);
+
+  const ok = rig(WRITE, REVIEW); meterWorker(ok.home, 40);
+  const idO = startManaged(ok.dir, 'ship', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'g' }).id;
+  await drive(idO);
+  assert.ok(load(idO).steps.filter((s) => s.role !== 'person').length >= 1, 'an account with headroom drives a step');
+});
+
+test('an agent whose usage cannot be measured asks the person, unless the job opted in', async () => {
+  const { home, dir } = rig(WRITE, REVIEW); meterWorker(home, null); // metered agent, no reading → unknown
+  const id = startManaged(dir, 'ship', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'g' }).id;
+  const worker = { name: 'w', agent: 'claude-code' };
+  assert.equal(capacityOf(worker), 'unknown');
+  const barred = capacityBlock(id, worker);
+  assert.ok(barred, 'without opt-in it is barred');
+  assert.ok(requests(id).some((r) => r.kind === 'permission'), 'and it raised a permission request');
+  adopt(id, { capacityOptIn: true });
+  assert.equal(capacityBlock(id, worker), null, 'with opt-in it runs');
 });

@@ -155,8 +155,9 @@ ${at ? `${at.next.map((n) => `Next: ${n.to}${n.when ? `   (${n.when})` : ''}`).j
 }
 
 /** Goes on until a person is needed, a step fails or the end is reached. `pick(role, reads)` gives the worker, `tell` hears of each step. */
-export async function follow(id, { pick, tell, gate, owner, capMinutes, permit }) {
+export async function follow(id, { pick, tell, gate, owner, capMinutes, permit, ready }) {
   for (;;) {
+    await ready?.(id); // refresh what the next decision needs (e.g. stale account readings) — at the top, before the gate, never between the gate and the spawn
     const run = load(id);
     const to = whereTo(run);
     if (to.end || to.stop) return { run, ...to };

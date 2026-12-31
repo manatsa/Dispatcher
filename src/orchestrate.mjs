@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { home, alive, lives, load, workers, start, stopRun } from './run.mjs';
 import { follow, flowOf } from './flow.mjs';
 import { AGENTS } from './agents.mjs';
-import { accounts, worst, FULL } from './accounts.mjs';
+import { accounts, worst, FULL, askAccount } from './accounts.mjs';
 
 const LEASE = 30_000; // an owner must renew within this, or a dead one may be taken over
 const STALE_LOCK = 20_000; // a scheduler lock whose holder is gone this long is broken open
@@ -327,8 +327,24 @@ export function claimHeadroom(id, account, used, cap = 64) {
   }, { tries: 20 });
 }
 
+// Before a step is weighed, bring this job's metered accounts up to date, so a missing or stale
+// reading is refreshed (which persists it) instead of stopping the job to ask. Best effort and
+// bounded: only accounts whose reading is not fresh, each at most once, and only this job's team.
+export async function refreshAccounts(id, now = Date.now()) {
+  let job; try { job = load(id); } catch { return; }
+  const named = new Set(Object.values(job.does ?? {}).filter(Boolean));
+  const team = workers(AGENTS, job.work).filter((w) => named.has(w.name));
+  const rows = accounts();
+  const seen = new Set();
+  for (const w of team) for (const a of accountsFor(w, rows)) {
+    if (seen.has(a.name) || freshAccount(a, now)) continue;
+    seen.add(a.name);
+    try { await askAccount(a); } catch { /* best effort; capacityBlock still gates on whatever readings exist */ }
+  }
+}
+
 // Why this worker may not run now on capacity grounds (permit seam — the worker is known).
-function capacityBlock(id, worker) {
+export function capacityBlock(id, worker) {
   const v = capacityOf(worker);
   if (v === 'exempt') { noteAccount(id, null); clearHold(id); return null; }
   if (v === 'full') { setHold(id, `every account for "${worker.name}" is used up for now`); return 'used up for now'; }
@@ -423,6 +439,7 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
       tell,
       owner: h.gen, // only this owner may step a managed job; the guard in step() enforces it
       permit: (worker) => guardCheck(id, worker) ?? capacityBlock(id, worker), // guardrails first, then account capacity, before the worker runs
+      ready: () => refreshAccounts(id).catch(() => {}), // refresh stale account readings before each step, so a metered agent is measured rather than stalled
       capMinutes: (run) => { const b = manageOf(id)?.budget; return b?.minutes ? Math.max(1, b.minutes - run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60) : undefined; },
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),
     });
