@@ -87,7 +87,7 @@ function JobDrawer({ job }) {
     <div className="drawer">
       <JobControls job={job} />
       {job.goal && <div className="muted">Goal: {job.goal}</div>}
-      {job.handover?.length > 0 && <div className="handover-note">⇄ {job.handover.map((m) => `${m.from} ran out — ${m.to} took over ${m.role}`).join('; ')}</div>}
+      {job.handover?.length > 0 && <div className="handover-note">⇄ {job.handover.map((m) => `${m.to} took over ${m.role} from ${m.from}`).join('; ')}</div>}
       {job.verdict && <div className="muted">Last verdict: {job.verdict}</div>}
       <div className="steps-line">
         {job.steps.map((s, i) => (
@@ -112,8 +112,7 @@ function JobControls({ job }) {
   const stopped = job.state === 'paused' && /stopped/i.test(job.label);
   const paused = job.state === 'paused' && !stopped;
   const failed = job.state === 'failed';
-  const held = job.label === 'Held'; // a capacity hold: the agent is out, and a stand-in could take over
-  const canHandOver = (failed || held) && (job.standins?.length > 0) && !!job.worker;
+  const canHandOver = failed && (job.standins?.length > 0) && !!job.handTarget;
   const raiseBudget = () => run(() => api.jobRebudget(job.id, { steps: (job.budget?.steps ?? 0) + 20, minutes: (job.budget?.minutes ?? 0) + 60 }));
 
   return (
@@ -143,7 +142,7 @@ function JobControls({ job }) {
       )}
       <div className="row-acts">
         {job.managed && failed && <button className="pick" disabled={busy} onClick={() => run(() => api.jobRetry(job.id))}>Retry</button>}
-        {job.managed && canHandOver && <button disabled={busy} onClick={() => run(() => api.jobHandover(job.id, job.worker))} title="hand this agent's role to a pre-approved stand-in">Give to another agent</button>}
+        {job.managed && canHandOver && <button disabled={busy} onClick={() => run(() => api.jobHandover(job.id, job.handTarget))} title={`hand ${job.handTarget}'s role to a pre-approved stand-in`}>Give to another agent</button>}
         {job.managed && job.overBudget && <button className="pick" disabled={busy} onClick={raiseBudget} title="add 20 steps and 60 minutes">Raise budget</button>}
         {job.managed && !failed && !job.overBudget && (stopped ? <button disabled={busy} onClick={() => run(() => api.jobRevive(job.id))}>Revive</button>
           : paused ? <button disabled={busy} onClick={() => run(() => api.jobResume(job.id))}>Resume</button>
@@ -337,7 +336,7 @@ function NewJob({ onClose }) {
                 <label key={r.id}>Worker for <b>{r.id}</b>{r.reads ? ' (reviews)' : ''}
                   <select value={does[r.id] ?? ''} onChange={(e) => setDoes((d) => ({ ...d, [r.id]: e.target.value }))}>
                     <option value="">choose…</option>
-                    {agents.map((a) => <option key={a.id} value={a.name}>{a.name}</option>)}
+                    {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                   </select>
                 </label>
               ))}
@@ -349,7 +348,7 @@ function NewJob({ onClose }) {
                 <fieldset className="standins">
                   <legend>Stand-ins <span className="muted">(take over a role when its agent runs out of capacity)</span></legend>
                   {agents.map((a) => (
-                    <label key={a.id} className="check"><input type="checkbox" checked={standins.includes(a.name)} onChange={(e) => setStandins((s) => (e.target.checked ? [...new Set([...s, a.name])] : s.filter((n) => n !== a.name)))} /> {a.name}</label>
+                    <label key={a.id} className="check"><input type="checkbox" checked={standins.includes(a.id)} onChange={(e) => setStandins((s) => (e.target.checked ? [...new Set([...s, a.id])] : s.filter((n) => n !== a.id)))} /> {a.name}</label>
                   ))}
                 </fieldset>
               )}

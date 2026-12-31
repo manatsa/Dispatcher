@@ -250,7 +250,7 @@ app.whenReady().then(() => {
   ipcMain.handle('job-revive', async (_e, id) => { (await orch()).reviveJob(jobId(id)); driveTick(); return { ok: true }; });
   ipcMain.handle('job-retry', async (_e, id) => { (await orch()).retryJob(jobId(id)); driveTick(); return { ok: true }; });
   ipcMain.handle('job-rebudget', async (_e, id, budget) => { (await orch()).reBudget(jobId(id), budget); driveTick(); return { ok: true }; });
-  ipcMain.handle('job-handover', async (_e, id, worker) => { const moved = (await orch()).handover(jobId(id), worker); driveTick(); return { ok: !!moved, moved }; });
+  ipcMain.handle('job-handover', async (_e, id, worker) => { const o = await orch(); const moved = o.handover(jobId(id), worker); if (moved) { try { o.retryJob(jobId(id)); } catch { /* a held (not failed) job has no step to retry; the next tick picks the new seat up */ } } driveTick(); return { ok: !!moved, moved }; });
   ipcMain.handle('stop-all', async () => { (await orch()).latch('stopped from the dashboard'); return { ok: true }; });
   ipcMain.handle('resume-all', async () => { (await orch()).clearStop(); driveTick(); return { ok: true }; });
   ipcMain.handle('job-answer', async (_e, id, reqId, decision, revision) => {

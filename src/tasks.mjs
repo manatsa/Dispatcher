@@ -2,6 +2,7 @@
 import { talkable, whereTo, isReview, crewSize } from './flow.mjs';
 import { clean } from './keys.mjs';
 import { standing } from './run.mjs';
+import { doesFor } from './orchestrate.mjs';
 
 const said = (text) => (text ?? '').split('\n').map((l) => clean(l).trim()).filter(Boolean);
 /** How long something took, in the largest unit that says enough. */
@@ -29,7 +30,7 @@ export function taskOf(t) {
     id: t.id, task: t.task.split('\n').map(clean).join('\n'), flow: t.flow?.id ?? null, crewAt: t.flow && to.at ? crewSize(t.flow, to.at) : 1, state, since: last?.began ?? null, talks: talkable(t).map((s) => ({ n: s.n, worker: s.worker, title: t.flow ? called(s.step) : s.role === 'reviewer' ? 'Review' : 'Build', role: s.role })), branch: t.branch, work: t.work, base: t.base, steps, ask: last?.ask ?? null, stop: to.stop ?? null, stuck: !!to.stuck, why: state === 'failed' ? last.why : '', person: last?.role === 'person', reads: last?.reads ?? last?.role === 'reviewer', verdict: last?.verdict ?? null, worker: last?.worker ?? null, stopped: !!last?.stopped,
     at: at ? { id: at.id, title: plain(at.title), full: at.title, by: at.by, asks: at.asks, next: at.next.map((n) => n.to), page: t.flow.file, roles: at.by.map((r) => t.flow.roles[r]?.file).filter(Boolean), own: at.by.length === 1 && !!(t.flow.roles[at.by[0]]?.edits || t.flow.roles[at.by[0]]?.reviews) } : null,
     ways: t.flow ? [...t.flow.steps.map((s) => ({ id: s.id, title: plain(s.title) })), { id: 'end', title: 'The end: this task is done' }] : [],
-    ahead: from < 0 || to.end ? [] : t.flow.steps.slice(from + (last?.running || !last?.ok ? 1 : 0)).map((s) => ({ title: plain(s.title), by: s.by.map((r) => (t.does?.[r] ? `${r}, ${t.does[r]}` : r)).join(', ') })),
+    ahead: from < 0 || to.end ? [] : (() => { const eff = doesFor(t); return t.flow.steps.slice(from + (last?.running || !last?.ok ? 1 : 0)).map((s) => ({ title: plain(s.title), by: s.by.map((r) => (eff[r] ? `${r}, ${eff[r]}` : r)).join(', ') })); })(), // doesFor, so a handed-over role previews the stand-in, not the worker it replaced
   };
 }
 

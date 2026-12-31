@@ -219,6 +219,60 @@ test('handover holds when there is no stand-in, and refuses one the guardrails c
   assert.deepEqual(o.seatsOf(guarded.id), {}, 'no seat changed when the only stand-in fails the guard');
 });
 
+// A home with named stub workers for the auto-handover tests. `hang` never exits (times out on its cap).
+function autoHome(workers) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-auto-'));
+  const node = (js) => ['-e', `const fs=require('fs');const told=process.argv[1];${js}`, '{task}'];
+  const defs = { WRITE, REVIEW, HANG: 'setInterval(()=>{},1e9)', BOOM: "console.error('boom');process.exit(1)", CLEAN: "console.log('No findings\\nNext: publish')" };
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: workers.map((w) => ({ name: w.name, command: process.execPath, ...(w.minutes ? { minutes: w.minutes } : {}), run: { builder: node(defs[w.build] ?? w.build ?? "console.log('b')"), reviewer: node(defs[w.review] ?? w.review ?? defs.CLEAN) } })) }));
+  const dir = project({ ...FILES, 'factory/roles/auditor.md': role('reviews: yes\n'), 'factory/workflows/crew.md': '---\nname: Crew\ndoes: a\nstarts: b\ndone: c\n---\n## Write\n- By: writer\n## Check\n- By: editor, auditor\n- Next: write, when wrong\n- Next: publish, when fine\n## Publish\n- By: lead\n- Asks: the person\n' });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  process.env.DISPATCHER_HOME = home;
+  return { home, dir };
+}
+
+test('an agent that runs out of its own time mid-step hands its role to a stand-in, no person needed', async () => {
+  const o = await import('../src/orchestrate.mjs');
+  const { dir } = autoHome([{ name: 'slow', minutes: 0.03, build: 'HANG' }, { name: 'fast', build: 'WRITE' }, { name: 'rev', review: 'CLEAN' }]);
+  const { id } = startManaged(dir, 'a timed-out page', { workflow: 'page', does: { writer: 'slow', editor: 'rev' }, goal: 'x', standins: ['fast'] });
+  await drive(id);
+  assert.equal(o.seatsOf(id).writer, 'fast', 'the timed-out writer seat passed to the stand-in by itself');
+  assert.ok(load(id).steps.some((s) => s.worker === 'fast' && !s.reads && s.ok), 'the stand-in then ran the Write step');
+  const c = cards().find((x) => x.id === id);
+  assert.notEqual(c.state, 'failed', `the job moved on, not stuck failed: ${c.state}`);
+  assert.ok(c.handover?.some((m) => m.to === 'fast'), 'the card shows the handover');
+});
+
+test('an ordinary failure (exit 1, not exhaustion) stays failed even with a stand-in free', async () => {
+  const o = await import('../src/orchestrate.mjs');
+  const { dir } = autoHome([{ name: 'boom', build: 'BOOM' }, { name: 'fast', build: 'WRITE' }, { name: 'rev' }]);
+  const { id } = startManaged(dir, 'a crashing page', { workflow: 'page', does: { writer: 'boom', editor: 'rev' }, goal: 'x', standins: ['fast'] });
+  await drive(id);
+  assert.deepEqual(o.seatsOf(id), {}, 'no handover for a plain crash');
+  assert.equal(cards().find((x) => x.id === id).state, 'failed', 'it waits for a person');
+});
+
+test('a mid-step exhaustion with no stand-in stays failed', async () => {
+  const o = await import('../src/orchestrate.mjs');
+  const { dir } = autoHome([{ name: 'slow', minutes: 0.03, build: 'HANG' }, { name: 'rev' }]);
+  const { id } = startManaged(dir, 'a stuck page', { workflow: 'page', does: { writer: 'slow', editor: 'rev' }, goal: 'x', standins: [] });
+  await drive(id);
+  assert.deepEqual(o.seatsOf(id), {}, 'no seat to pass to');
+  assert.equal(cards().find((x) => x.id === id).state, 'failed');
+});
+
+test('one crew reviewer running out of time moves only its seat, and the review re-runs to the gate', async () => {
+  const o = await import('../src/orchestrate.mjs');
+  const { dir } = autoHome([{ name: 'wr', build: "fs.appendFileSync('page.txt','x');console.log('Wrote it\\nNext: check')" }, { name: 'slow', minutes: 0.03, review: 'HANG' }, { name: 'rev', review: 'CLEAN' }, { name: 'sub', review: 'CLEAN' }]);
+  const { id } = startManaged(dir, 'a crew page', { workflow: 'crew', does: { writer: 'wr', editor: 'slow', auditor: 'rev' }, goal: 'x', standins: ['sub'] });
+  await drive(id);
+  assert.equal(o.seatsOf(id).editor, 'sub', 'only the timed-out reviewer seat moved');
+  assert.equal(o.seatsOf(id).auditor, undefined, 'the reviewer that was fine kept its seat');
+  const checks = load(id).steps.filter((s) => s.step === 'check');
+  assert.ok(checks.some((s) => (s.crew ?? []).some((c) => c.worker === 'sub' && c.ok)), 'the stand-in reviewed on the re-run');
+  assert.notEqual(cards().find((x) => x.id === id).state, 'failed', 'the job reached the person gate, not a dead end');
+});
+
 test('a failed job retries once per click, then blocks again', async () => {
   const o = await import('../src/orchestrate.mjs');
   const { dir } = rig("console.error('boom');process.exit(1)", REVIEW);

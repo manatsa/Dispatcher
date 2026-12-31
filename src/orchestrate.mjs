@@ -243,7 +243,7 @@ export function budgetBlock(run, m) {
 // without touching the task's own `does` (immutable) or the manage overlay (whose revision would
 // invalidate open grants). `tried` remembers who has already held a seat, so handover doesn't loop. ----
 const seatsFile = (id) => dir('runs', id, 'seats.json');
-const seatsRec = (id) => readJson(seatsFile(id)) ?? {};
+const seatsRec = (id) => (id ? readJson(seatsFile(id)) ?? {} : {}); // a synthetic task passed to taskOf may have no id, and then it has no seats
 export const seatsOf = (id) => seatsRec(id).seats ?? {};
 // The worker that actually fills each role now: the task's `does`, with any handover override on top.
 export const doesFor = (job) => ({ ...(job.does ?? {}), ...seatsOf(job.id) });
@@ -371,7 +371,9 @@ export function claimHeadroom(id, want, used, cap = 64) {
 // bounded: only accounts whose reading is not fresh, each at most once, and only this job's team.
 export async function refreshAccounts(id, now = Date.now()) {
   let job; try { job = load(id); } catch { return; }
-  const named = new Set(Object.values(doesFor(job)).filter(Boolean));
+  // The seated workers AND the stand-ins: a stand-in with only a stale reading reads as 'unknown' and
+  // would never qualify for a handover, so measure it here too, before it might be needed.
+  const named = new Set([...Object.values(doesFor(job)).filter(Boolean), ...(manageOf(id)?.standins ?? [])]);
   const team = withPresets(workers(AGENTS, job.work)).filter((w) => named.has(w.name));
   const rows = accounts();
   const seen = new Set();
@@ -388,6 +390,9 @@ export async function refreshAccounts(id, now = Date.now()) {
 // lost this seat (`tried`). Writes the new seat to seats.json (not the manage overlay, so open grants
 // keep their revision) and records the move for the card and log. Returns the moves, or null.
 export const lastHandover = (id) => seatsRec(id).last ?? null;
+// The agent whose failure a step hangs on: the crew seat that timed out (or any that failed), else the
+// lone worker. Used to decide an automatic handover and to aim the card's "Give to another agent".
+export const failedSeat = (step) => (!step ? null : step.crew?.length ? (step.crew.find((c) => c.timeout) ?? step.crew.find((c) => !c.ok))?.worker ?? step.worker : step.worker);
 export function handover(id, fullName) {
   let job; try { job = load(id); } catch { return null; }
   const eff = doesFor(job);
@@ -397,6 +402,8 @@ export function handover(id, fullName) {
   if (!standins.length) return null;
   const all = withPresets(workers(AGENTS, job.work));
   const guard = manageOf(id)?.guard;
+  const optIn = !!manageOf(id)?.capacityOptIn; // same rule as admission: an unmeasurable agent is allowed only if the person opted in
+  const okCap = (v) => v === 'ok' || v === 'exempt' || (v === 'unknown' && optIn);
   const rec = seatsRec(id);
   const seats = { ...(rec.seats ?? {}) };
   const tried = { ...(rec.tried ?? {}) };
@@ -406,7 +413,7 @@ export function handover(id, fullName) {
     const done = [...(tried[role] ?? []), fullName]; // never hand back to a worker already burnt out of this seat
     // A stand-in must be installed, have capacity, and be keepable from every denied class (the pure
     // check — guardCheck raises a request as a side effect, which screening must not do).
-    const fit = (name) => { const w = all.find((x) => x.name === name); return w && !done.includes(name) && ['ok', 'exempt'].includes(capacityOf(w)) && unenforceableDeny(job.project, { [role]: name }, guard).length === 0 ? w : null; };
+    const fit = (name) => { const w = all.find((x) => x.name === name); return w && !done.includes(name) && okCap(capacityOf(w)) && unenforceableDeny(job.project, { [role]: name }, guard).length === 0 ? w : null; };
     const pick = standins.filter((n) => fit(n)).sort((a, b) => (inUse.has(a) ? 1 : 0) - (inUse.has(b) ? 1 : 0));
     if (!pick.length) continue;
     const to = pick[0];
@@ -520,8 +527,8 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
     // pickerFor only throws when a role is picked, so check every named worker up front.
     try { const job = load(id); picker = pick ?? pickerFor(job); if (!pick) for (const role of Object.keys(job.does ?? {})) picker(role); }
     catch (e) { if (!requests(id).length) raise(id, { kind: 'stuck', text: e.message }); return { paused: 'stuck' }; }
-    return await follow(id, {
-      pick: picker,
+    const opts = (p) => ({
+      pick: p,
       tell,
       owner: h.gen, // only this owner may step a managed job; the guard in step() enforces it
       permit: (worker) => { for (const w of Array.isArray(worker) ? worker : [worker]) { const g = guardCheck(id, w); if (g) return g; } return capacityBlock(id, worker); }, // guardrails for every worker first, then account capacity; the crew's budget is counted by budgetBlock at the gate
@@ -529,5 +536,25 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
       capMinutes: (run) => { const b = manageOf(id)?.budget; return b?.minutes ? Math.max(1, b.minutes - run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60) : undefined; },
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),
     });
+    let r = await follow(id, opts(picker));
+    // The real case the person asked for: an agent runs out partway through a step, so the step fails.
+    // Hand that one seat to a pre-approved stand-in and retry, with no person in the loop — but ONLY when
+    // the failure is exhaustion (its account is used up, or it ran past its own time). An ordinary failure
+    // stays failed and waits for a person. handover()'s `tried` records each spent stand-in, so a chain of
+    // exhaustions walks through the stand-ins once and then stops; the count guards against any surprise.
+    for (let i = 0; r.failed && renew(h) && i < 16; i++) {
+      const name = failedSeat(r.failed);
+      if (!name) break;
+      await refreshAccounts(id).catch(() => {});
+      const w = withPresets(workers(AGENTS, load(id).work)).find((x) => x.name === name);
+      const seatTimedOut = r.failed.crew?.length ? !!r.failed.crew.find((c) => c.worker === name)?.timeout : !!r.failed.timeout;
+      if (!seatTimedOut && !(w && capacityOf(w) === 'full')) break; // not exhaustion: leave it failed for a person
+      const moved = handover(id, name);
+      if (!moved) break; // no fit stand-in: the capacity hold / failed card already tells the person
+      retryJob(id); // clear the failed state and let the step re-run with the stand-in
+      tell({ handover: moved, at: r.at });
+      r = await follow(id, opts(pickerFor(load(id)))); // the seat changed, so resolve roles with a fresh picker
+    }
+    return r;
   } finally { try { unslot(id); } finally { release(h); } } // free the slot while we still hold the lock (or a new owner's slot could be deleted), but never leak the owner lock if unslot throws
 }

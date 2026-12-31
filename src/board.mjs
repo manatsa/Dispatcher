@@ -6,7 +6,7 @@ import { home, load, alive, chunk } from './run.mjs';
 import { taskOf, WORDS as LABEL } from './tasks.mjs';
 import { clean, cleanLines } from './keys.mjs';
 import { signOf } from './pulse.mjs';
-import { isManaged, manageOf, control, requests, ownerOf, latched, blockReason, budgetBlock, retryable, doesFor, lastHandover } from './orchestrate.mjs';
+import { isManaged, manageOf, control, requests, ownerOf, latched, blockReason, budgetBlock, retryable, doesFor, lastHandover, failedSeat } from './orchestrate.mjs';
 
 // One word per state, and the colour family a card wears. Kept here, not in the engine's core,
 // because how a thing looks is the screen's business.
@@ -102,6 +102,7 @@ function card(t) {
     overBudget: !!(m && budgetBlock(o, m)), // the card offers "Raise budget" instead of a no-op Resume
     standins: m?.standins ?? [], // stand-ins the person pre-approved; the card offers "Give to another agent" when any exist
     handover: managed ? lastHandover(o.id) : null, // the latest role handover, for the card and drawer to show
+    handTarget: managed && o.state === 'failed' ? failedSeat(o.steps.at(-1)) : null, // the one agent "Give to another agent" hands off — the failing seat (a held job hands over by itself at the gate)
     beats: heartbeats(t, now, driving), // one live pulse per working agent, for the card's heartbeat dots
     requests: reqs,
   };
