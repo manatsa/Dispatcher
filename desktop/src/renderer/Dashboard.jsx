@@ -147,7 +147,7 @@ function JobControls({ job }) {
         {job.managed && !failed && !job.overBudget && (stopped ? <button disabled={busy} onClick={() => run(() => api.jobRevive(job.id))}>Revive</button>
           : paused ? <button disabled={busy} onClick={() => run(() => api.jobResume(job.id))}>Resume</button>
             : <button disabled={busy} onClick={() => run(() => api.jobPause(job.id))}>Pause</button>)}
-        {job.managed && !stopped && <button className="warn" disabled={busy} onClick={() => run(() => api.jobKill(job.id))}>Stop this job</button>}
+        {job.managed && !stopped && <button className={job.state === 'end' ? '' : 'warn'} disabled={busy} onClick={() => run(() => api.jobKill(job.id))}>{job.state === 'end' ? 'Close this job' : 'Stop this job'}</button>}
       </div>
     </div>
   );
