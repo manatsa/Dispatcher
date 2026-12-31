@@ -105,8 +105,11 @@ export function jobLog(id, offset = 0) {
   if (!last) return { text: '', next: 0, done: true, running: false, step: 0, file: null };
   const starts = fs.readdirSync(t.at).filter((f) => /^\d+\.start$/.test(f)).map((f) => parseInt(f, 10)); // ended steps drop `n`; the newest .start is this step
   const n = starts.length ? Math.max(...starts) : 0;
-  const md = path.join(t.at, `${n}.md`);
-  const log = path.join(t.at, `${n}.log`);
+  let md = path.join(t.at, `${n}.md`);
+  let log = path.join(t.at, `${n}.log`);
+  // A crew step writes per-reviewer `${n}.<k>.md`/`.log`, not `${n}.md`; fall back to the first
+  // reviewer's stream so the live log pane shows something while a crew runs, not a blank.
+  if (!fs.existsSync(md) && !fs.existsSync(log) && (fs.existsSync(path.join(t.at, `${n}.0.md`)) || fs.existsSync(path.join(t.at, `${n}.0.log`)))) { md = path.join(t.at, `${n}.0.md`); log = path.join(t.at, `${n}.0.log`); }
   // `which` names the source so the caller can reset its offset when the step hands over from
   // the stderr `.log` to the handover `.md`: the two files share no byte offset.
   const which = fs.existsSync(md) && fs.statSync(md).size ? 'md' : (fs.existsSync(log) ? 'log' : 'md');

@@ -105,6 +105,21 @@ test('a step by two reviewers runs them at once and joins their routes', async (
   assert.ok(check.crew.every((p) => p.ok), 'both reviewers finished cleanly');
 });
 
+test('a plain run (no owner) parks a two-reviewer step instead of fanning out', () => {
+  const FAN = '---\nname: Page\ndoes: a\nstarts: b\ndone: c\n---\n## Write\n- By: writer\n## Check\n- By: editor, auditor\n- Next: write, when it is wrong\n- Next: publish, when it is fine\n## Publish\n- By: lead\n- Asks: the person\n';
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-plain-'));
+  const node = (js) => ['-e', `const fs=require('fs');const told=process.argv[1];${js}`, '{task}'];
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: process.execPath, run: { builder: node("fs.appendFileSync('page.txt','xx');console.log('Wrote it\\nNext: check')"), reviewer: node(REVIEW) } }] }));
+  const dir = project({ ...FILES, 'factory/roles/auditor.md': role('reviews: yes\n'), 'factory/workflows/page.md': FAN });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
+  const r = spawnSync(process.execPath, [cli, 'run', 'make a page', '--workflow', 'page', '--with', 'w'], { cwd: dir, env: { ...process.env, DISPATCHER_HOME: home }, encoding: 'utf8' });
+  assert.match(r.stderr + r.stdout, /is for editor, auditor/, `a plain run should park the crew step, not fan out: ${r.stderr}`);
+  const runDir = path.join(home, 'runs', fs.readdirSync(path.join(home, 'runs'))[0]);
+  const stepFiles = fs.readdirSync(runDir);
+  assert.ok(!stepFiles.some((f) => /^\d+\.0\.md$/.test(f)), 'no crew step files were written on a plain run');
+});
+
 test('when two reviewers disagree, the earliest step (the send-back) wins', async () => {
   const FAN = '---\nname: Page\ndoes: a\nstarts: b\ndone: c\n---\n## Write\n- By: writer\n## Check\n- By: editor, auditor\n- Next: write, when it is wrong\n- Next: publish, when it is fine\n## Publish\n- By: lead\n- Asks: the person\n';
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-fan2-'));

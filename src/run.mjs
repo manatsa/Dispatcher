@@ -341,6 +341,12 @@ export async function crew(run, team, { more, judge, owner, cap } = {}) {
     const lock = json(path.join(run.at, 'owner.lock'));
     if (!(lock && lock.pid === process.pid && lock.gen === owner && alive(lock.pid))) stop('This job drives itself under an owner. Steer it from the dashboard, not with "run --on".');
   }
+  // Without a process-group kill (Windows) the leader can't be made to take its reviewers down with it,
+  // so the kill switch could not stop them: refuse the step there, before anything is written or started.
+  if (process.platform === 'win32') stop('A step with two or more reviewers runs them in one process group, which this build cannot stop safely. Give it a single reviewer.');
+  // Resolve every reviewer's program BEFORE writing <n>.start, so a worker that is gone leaves no trace
+  // (mirrors step(): a half-written step with no <n>.pid would read as "running" forever and wedge the job).
+  const files = team.map((t) => installed(t.worker, [run.work, run.project]));
   const n = (run.steps.at(-1)?.n ?? 0) + 1;
   const at = (end) => path.join(run.at, `${n}.${end}`);
   const began = Date.now();
@@ -352,10 +358,11 @@ export async function crew(run, team, { more, judge, owner, cap } = {}) {
   const reviewers = team.map((t, k) => {
     const o = fs.openSync(at(`${k}.md`), 'wx', 0o600); const outFd = 3 + fds.push(o) - 1;
     const e = fs.openSync(at(`${k}.log`), 'wx', 0o600); const logFd = 3 + fds.push(e) - 1;
-    return { file: installed(t.worker, [run.work, run.project]), args: t.worker.run.reviewer.map((a) => (a === '{task}' ? t.text : a)), cwd: run.work, env: pushless({ ...apart(process.env), ...t.worker.env }, run.work), outFd, logFd };
+    const minutes = Math.min(t.worker.minutes, cap ?? t.worker.minutes); // each reviewer keeps its own time cap, as step() does, not just the leader's overall one
+    return { file: files[k], args: t.worker.run.reviewer.map((a) => (a === '{task}' ? t.text : a)), cwd: run.work, env: pushless({ ...apart(process.env), ...t.worker.env }, run.work), outFd, logFd, minutes };
   });
   const doneFd = 3 + fds.push(fs.openSync(at('done'), 'wx', 0o600)) - 1;
-  const minutes = Math.min(Math.max(...team.map((t) => t.worker.minutes)), cap ?? Infinity);
+  const minutes = Math.min(Math.max(...team.map((t) => t.worker.minutes)), cap ?? Infinity); // the leader's overall backstop; each reviewer also has its own cap above
   // The leader runs as plain Node even inside Electron; each reviewer carries its own env in the spec.
   const r = await finish(process.execPath, [CREW], { cwd: run.work, env: { ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'ignore', 'ignore', ...fds] }, minutes * 60000, (pid) => put(at('pid'), String(pid)), JSON.stringify({ doneFd, reviewers }));
   for (const fd of fds) { try { fs.closeSync(fd); } catch { /* the leader may have closed it */ } }

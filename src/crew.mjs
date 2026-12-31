@@ -22,6 +22,9 @@ for (const [k, r] of reviewers.entries()) {
   let child;
   try { child = spawn(r.file, r.args, { cwd: r.cwd, env: r.env, stdio: ['ignore', r.outFd, r.logFd] }); } // not detached: the reviewer joins this leader's group
   catch (e) { done({ k, code: null, signal: null, error: String(e?.message ?? e) }); over(); continue; }
-  child.on('error', (e) => { done({ k, code: null, signal: null, error: String(e?.message ?? e) }); over(); });
-  child.on('exit', (code, signal) => { done({ k, code, signal }); over(); });
+  // Each reviewer keeps its own time cap: run.mjs's finish() caps the whole leader, but a quick reviewer
+  // paired with a slow one must not inherit the slow one's budget.
+  const cap = r.minutes > 0 ? setTimeout(() => { try { child.kill('SIGTERM'); } catch { /* gone */ } setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, 2000); }, r.minutes * 60000) : null;
+  child.on('error', (e) => { if (cap) clearTimeout(cap); done({ k, code: null, signal: null, error: String(e?.message ?? e) }); over(); });
+  child.on('exit', (code, signal) => { if (cap) clearTimeout(cap); done({ k, code, signal }); over(); });
 }

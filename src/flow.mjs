@@ -166,9 +166,12 @@ export async function follow(id, { pick, tell, gate, owner, capMinutes, permit, 
     // An orchestrator may hold the loop between steps (kill switch, budget, a permission to ask).
     const held = gate?.(run, to);
     if (held) return { run, at: to.at, paused: held };
-    // A step whose `By:` names two or more roles that only read (reviewers) runs them at once as a crew.
-    const fan = to.at.by.length > 1 && to.at.by.every((r) => (run.flow.roles[r]?.edits || run.flow.roles[r]?.reviews) && reading(run.flow, to.at, r));
-    if (fan) {
+    // A step whose `By:` names two or more roles that only read (reviewers) runs them at once as a crew,
+    // but only when a self-driving owner holds the loop (drive). A plain `run` has no owner and no kill
+    // switch over it, so it parks the step for a person rather than fanning out processes it can't manage.
+    const multi = to.at.by.length > 1 && to.at.by.every((r) => (run.flow.roles[r]?.edits || run.flow.roles[r]?.reviews) && reading(run.flow, to.at, r));
+    if (multi && owner == null) return { run, at: to.at, stop: `"${to.at.title}" is for ${to.at.by.join(', ')} — start it as a self-driving job to review in parallel` };
+    if (multi) {
       const team = to.at.by.map((role) => ({ role, worker: pick(role, true), text: words(run, to.at, role) }));
       const barred = permit?.(team.map((t) => t.worker), to.at); // one call with the whole list, so each reviewer's account is reserved
       if (barred) return { run, at: to.at, paused: barred };
