@@ -273,7 +273,7 @@ export default function Dashboard({ onSelect } = {}) {
             job={job}
             open={openId === job.id}
             balloon={popped.has(job.id)}
-            onToggle={() => { const opening = openId !== job.id; setOpenId((o) => (o === job.id ? null : job.id)); if (opening && job.projectPath) onSelect?.(job); }}
+            onToggle={() => { const opening = openId !== job.id; setOpenId((o) => (o === job.id ? null : job.id)); if (opening) onSelect?.(job); }}
           />
         ))}
       </div>

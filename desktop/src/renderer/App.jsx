@@ -249,6 +249,7 @@ export default function App() {
   const onSelect = async (job) => {
     const my = ++selId.current;
     setSelErr(null);
+    if (!job.projectPath) { if (my === selId.current) { setSel(null); setSelErr('This job has no inspectable project folder yet.'); } return; }
     try { const folder = await api.jobFolder(job.id); if (my === selId.current) setSel({ id: job.id, folder, title: job.title }); }
     catch (e) { if (my === selId.current) { setSel(null); setSelErr(String(e.message ?? e)); } }
   };
@@ -258,7 +259,7 @@ export default function App() {
 
   let body;
   if (tab === 'dashboard') body = <Dashboard onSelect={onSelect} />;
-  else if (needsJob && !folder) body = <p className="muted empty">{selErr ?? 'Open a job on the Dashboard to inspect its project.'}</p>;
+  else if (needsJob && !folder) body = <p className="muted empty">Open a job on the Dashboard to inspect its project.</p>;
   // key={folder} resets each view's error and session state when the selected job changes.
   else body = <React.Fragment key={folder ?? 'none'}>{TABS.find(([id]) => id === tab)[2](folder)}</React.Fragment>;
 
@@ -288,7 +289,10 @@ export default function App() {
         ))}
       </nav>
 
-      <main>{body}</main>
+      <main>
+        {selErr && <p className="error">{selErr}</p>}
+        {body}
+      </main>
     </div>
   );
 }
