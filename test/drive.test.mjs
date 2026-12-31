@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf, claimHeadroom, capacityBlock, adopt, ownerOf } from '../src/orchestrate.mjs';
+import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf, claimHeadroom, capacityBlock, adopt, ownerOf, pauseJob, seatsOf } from '../src/orchestrate.mjs';
 import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
 import { load, crew, workers } from '../src/run.mjs';
@@ -271,6 +271,51 @@ test('one crew reviewer running out of time moves only its seat, and the review 
   const checks = load(id).steps.filter((s) => s.step === 'check');
   assert.ok(checks.some((s) => (s.crew ?? []).some((c) => c.worker === 'sub' && c.ok)), 'the stand-in reviewed on the re-run');
   assert.notEqual(cards().find((x) => x.id === id).state, 'failed', 'the job reached the person gate, not a dead end');
+});
+
+test('an account used up DURING a step (not just before it) hands the seat over by itself', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-spend-'));
+  const node = (js) => ['-e', `const fs=require('fs');const told=process.argv[1];${js}`, '{task}'];
+  const H = JSON.stringify(home);
+  // w's builder spends its quota to full (writes a fresh 97% reading for THIS hour) and then fails.
+  const spend = `fs.mkdirSync(${H}+'/limits/w',{recursive:true});const h=new Date().toISOString().slice(0,13);fs.writeFileSync(${H}+'/limits/w/'+h+'.json',JSON.stringify({at:Date.now(),plan:'Pro',limits:[{title:'Now, 5 hours',used:97,resets:new Date(Date.now()+7200000).toISOString(),main:true}]}));process.exit(1)`;
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [
+    { name: 'w', command: process.execPath, run: { builder: node(spend), reviewer: node("console.log('r')") } },
+    { name: 'sub', command: process.execPath, run: { builder: node(WRITE), reviewer: node("console.log('No findings\\nNext: publish')") } },
+  ] }));
+  const dir = project({ ...FILES });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  process.env.DISPATCHER_HOME = home;
+  meterWorker(home, 40, 'w'); // a fresh, ok reading BEFORE the step, so the gate lets w run
+  const { id } = startManaged(dir, 'a quota page', { workflow: 'page', does: { writer: 'w', editor: 'sub' }, goal: 'x', standins: ['sub'] });
+  await drive(id);
+  assert.equal(capacityOf({ name: 'w', agent: 'claude-code' }), 'full', 'the reading w left behind is full');
+  assert.equal(seatsOf(id).writer, 'sub', 'a mid-step quota exhaustion moved the seat to the stand-in');
+  assert.ok(load(id).steps.some((s) => s.worker === 'sub' && !s.reads && s.ok), 'the stand-in then did the Write');
+  assert.notEqual(cards().find((x) => x.id === id).state, 'failed');
+});
+
+test('an automatic handover never overrides a person who paused the job', async () => {
+  const { dir } = autoHome([{ name: 'slow', minutes: 0.03, build: 'HANG' }, { name: 'rev' }, { name: 'fast', build: 'WRITE' }]);
+  const { id } = startManaged(dir, 'a paused page', { workflow: 'page', does: { writer: 'slow', editor: 'rev' }, goal: 'x', standins: ['fast'] });
+  const running = drive(id); // slow hangs and will time out at ~1.8s
+  await new Promise((r) => setTimeout(r, 500));
+  pauseJob(id); // the person pauses while the step is still running
+  await running;
+  assert.deepEqual(seatsOf(id), {}, 'a paused job is not handed over behind the person');
+  assert.ok(control(id).paused, 'and it stays paused');
+  assert.ok(!load(id).steps.some((s) => s.worker === 'fast'), 'the stand-in never ran');
+});
+
+test('a kill during the auto-handover rerun leaves nothing alive', async () => {
+  const { dir } = autoHome([{ name: 'slow', minutes: 0.03, build: 'HANG' }, { name: 'rev' }, { name: 'slow2', minutes: 5, build: 'HANG' }]);
+  const { id } = startManaged(dir, 'a killed rerun', { workflow: 'page', does: { writer: 'slow', editor: 'rev' }, goal: 'x', standins: ['slow2'] });
+  const running = drive(id); // slow times out ~1.8s, hands to slow2, which also hangs
+  assert.ok(await until(() => load(id).steps.some((s) => s.worker === 'slow2' && s.running), 6000), 'the stand-in is running the rerun');
+  killJob(id);
+  await running;
+  assert.equal(survivors(id).length, 0, 'the kill reaped the rerun');
+  assert.ok(control(id).stop, 'the job is stopped');
 });
 
 test('a failed job retries once per click, then blocks again', async () => {

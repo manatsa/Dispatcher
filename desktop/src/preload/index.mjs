@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('dispatcher', {
   workflows: (folder) => ipcRenderer.invoke('workflows', folder),
   startManaged: (folder, opts) => ipcRenderer.invoke('start-managed', folder, opts),
   agents: (folder) => ipcRenderer.invoke('agents', folder),
+  seatable: (folder) => ipcRenderer.invoke('workers', folder),
   runStart: (folder, agentId) => ipcRenderer.invoke('run-start', folder, agentId),
   runInput: (id, data) => ipcRenderer.invoke('run-input', id, data),
   runResize: (id, cols, rows) => ipcRenderer.invoke('run-resize', id, cols, rows),

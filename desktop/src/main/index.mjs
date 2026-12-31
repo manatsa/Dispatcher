@@ -193,6 +193,15 @@ app.whenReady().then(() => {
     return AGENTS.map((a) => ({ id: a.id, name: a.name, command: a.command, installed: !!whereIs(a, f) }))
       .filter((a) => a.command);
   }));
+  // The workers that can actually be seated here — exactly what pickerFor resolves — so a role or stand-in
+  // picked in the form always resolves (configless agents go by id, a workers.json by its own names).
+  ipcMain.handle('workers', gated(async (f) => {
+    const { AGENTS } = await engine('agents.mjs');
+    const { workers } = await engine('run.mjs');
+    const { withPresets } = await engine('who.mjs');
+    const pretty = Object.fromEntries(AGENTS.map((a) => [a.id, a.name]));
+    return withPresets(workers(AGENTS, f)).map((w) => ({ name: w.name, label: w.name === w.agent ? pretty[w.agent] ?? w.name : w.name }));
+  }));
 
   // Start an interactive agent session in a PTY. Explicit user action only (a click in the UI).
   ipcMain.handle('run-start', gated(async (f, _unused, agentId) => {

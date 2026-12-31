@@ -369,16 +369,17 @@ export function claimHeadroom(id, want, used, cap = 64) {
 // Before a step is weighed, bring this job's metered accounts up to date, so a missing or stale
 // reading is refreshed (which persists it) instead of stopping the job to ask. Best effort and
 // bounded: only accounts whose reading is not fresh, each at most once, and only this job's team.
-export async function refreshAccounts(id, now = Date.now()) {
+export async function refreshAccounts(id, { now = Date.now(), force = [] } = {}) {
   let job; try { job = load(id); } catch { return; }
   // The seated workers AND the stand-ins: a stand-in with only a stale reading reads as 'unknown' and
   // would never qualify for a handover, so measure it here too, before it might be needed.
   const named = new Set([...Object.values(doesFor(job)).filter(Boolean), ...(manageOf(id)?.standins ?? [])]);
+  const forced = new Set(force); // these agents are re-asked even if their reading is still "fresh": a quota a step just spent won't show in the pre-step reading
   const team = withPresets(workers(AGENTS, job.work)).filter((w) => named.has(w.name));
   const rows = accounts();
   const seen = new Set();
   for (const w of team) for (const a of accountsFor(w, rows)) {
-    if (seen.has(a.name) || freshAccount(a, now)) continue;
+    if (seen.has(a.name) || (freshAccount(a, now) && !forced.has(w.name))) continue;
     seen.add(a.name);
     try { await askAccount(a); } catch { /* best effort; capacityBlock still gates on whatever readings exist */ }
   }
@@ -536,24 +537,32 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
       capMinutes: (run) => { const b = manageOf(id)?.budget; return b?.minutes ? Math.max(1, b.minutes - run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60) : undefined; },
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),
     });
+    let prevHand = JSON.stringify(lastHandover(id));
     let r = await follow(id, opts(picker));
-    // The real case the person asked for: an agent runs out partway through a step, so the step fails.
-    // Hand that one seat to a pre-approved stand-in and retry, with no person in the loop — but ONLY when
-    // the failure is exhaustion (its account is used up, or it ran past its own time). An ordinary failure
-    // stays failed and waits for a person. handover()'s `tried` records each spent stand-in, so a chain of
-    // exhaustions walks through the stand-ins once and then stops; the count guards against any surprise.
-    for (let i = 0; r.failed && renew(h) && i < 16; i++) {
-      const name = failedSeat(r.failed);
-      if (!name) break;
-      await refreshAccounts(id).catch(() => {});
-      const w = withPresets(workers(AGENTS, load(id).work)).find((x) => x.name === name);
-      const seatTimedOut = r.failed.crew?.length ? !!r.failed.crew.find((c) => c.worker === name)?.timeout : !!r.failed.timeout;
-      if (!seatTimedOut && !(w && capacityOf(w) === 'full')) break; // not exhaustion: leave it failed for a person
-      const moved = handover(id, name);
-      if (!moved) break; // no fit stand-in: the capacity hold / failed card already tells the person
-      retryJob(id); // clear the failed state and let the step re-run with the stand-in
-      tell({ handover: moved, at: r.at });
-      r = await follow(id, opts(pickerFor(load(id)))); // the seat changed, so resolve roles with a fresh picker
+    // Keep a job moving across a handover with no person in the loop: a seat that ran out partway through a
+    // step (so the step failed), or one the capacity gate just reassigned (a 'full' reading before the step).
+    // A person's hold always wins — the moment the job is stopped, paused or killed, this stops, so an
+    // automatic handover can never override a Stop or a Pause. We do NOT call retryJob here (that would clear
+    // stop/paused and supersede a denial); the re-follow re-runs the just-failed step on its own once the
+    // seat has changed. handover()'s `tried` + the step budget + i<16 bound the chain.
+    for (let i = 0; renew(h) && i < 16 && !latched(); i++) {
+      const c = control(id);
+      if (c.stop || c.paused) break; // a person stopped or paused it: leave it be
+      if (r.failed) {
+        if (r.failed.stopped) break; // a deliberately-stopped step is not an exhaustion
+        const name = failedSeat(r.failed);
+        if (!name) break;
+        await refreshAccounts(id, { force: [name] }).catch(() => {}); // re-ask THIS agent even if its pre-step reading was fresh: a quota it just spent won't show otherwise
+        const w = withPresets(workers(AGENTS, load(id).work)).find((x) => x.name === name);
+        const seatTimedOut = r.failed.crew?.length ? !!r.failed.crew.find((cc) => cc.worker === name)?.timeout : !!r.failed.timeout;
+        if (!seatTimedOut && !(w && capacityOf(w) === 'full')) break; // an ordinary failure waits for a person
+        if (!handover(id, name)) break; // no fit stand-in: the failed card already asks the person
+        tell({ handover: lastHandover(id), at: r.at });
+      } else if (!(r.paused && JSON.stringify(lastHandover(id)) !== prevHand)) {
+        break; // not a failure and not a fresh gate-handover: nothing to carry the loop on for
+      }
+      prevHand = JSON.stringify(lastHandover(id));
+      r = await follow(id, opts(pickerFor(load(id)))); // the seat changed, so resolve roles afresh
     }
     return r;
   } finally { try { unslot(id); } finally { release(h); } } // free the slot while we still hold the lock (or a new owner's slot could be deleted), but never leak the owner lock if unslot throws

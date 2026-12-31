@@ -279,7 +279,6 @@ export default function Dashboard() {
 function NewJob({ onClose }) {
   const [folder, setFolder] = useState(null);
   const [flows, setFlows] = useState(null);
-  const [agents, setAgents] = useState([]);
   const [wf, setWf] = useState('');
   const [task, setTask] = useState('');
   const [goal, setGoal] = useState('');
@@ -289,6 +288,7 @@ function NewJob({ onClose }) {
   const [ask, setAsk] = useState('');
   const [optIn, setOptIn] = useState(false);
   const [standins, setStandins] = useState([]);
+  const [seats, setSeats] = useState([]); // the workers this project can actually seat (what pickerFor resolves)
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
 
@@ -298,8 +298,8 @@ function NewJob({ onClose }) {
     if (!f) return;
     setFolder(f);
     try {
-      const [fl, ag] = await Promise.all([api.workflows(f), api.agents(f)]);
-      setFlows(fl); setAgents(ag.filter((a) => a.installed)); setWf(fl[0]?.id ?? '');
+      const [fl, sw] = await Promise.all([api.workflows(f), api.seatable(f)]);
+      setFlows(fl); setSeats(sw); setWf(fl[0]?.id ?? '');
     } catch (e) { setErr(String(e.message ?? e)); setFlows([]); }
   };
   const roles = flows?.find((f) => f.id === wf)?.roles ?? [];
@@ -336,7 +336,7 @@ function NewJob({ onClose }) {
                 <label key={r.id}>Worker for <b>{r.id}</b>{r.reads ? ' (reviews)' : ''}
                   <select value={does[r.id] ?? ''} onChange={(e) => setDoes((d) => ({ ...d, [r.id]: e.target.value }))}>
                     <option value="">choose…</option>
-                    {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                    {seats.map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
                   </select>
                 </label>
               ))}
@@ -344,11 +344,11 @@ function NewJob({ onClose }) {
               <label>Never allow <span className="muted">(comma-separated, e.g. push, delete)</span><input value={deny} onChange={(e) => setDeny(e.target.value)} placeholder="optional" /></label>
               <label>Ask me first <span className="muted">(e.g. spend, network)</span><input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="optional" /></label>
               <label className="check"><input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} /> Run even when an agent's usage can't be measured</label>
-              {agents.length > 1 && (
+              {seats.length > 1 && (
                 <fieldset className="standins">
                   <legend>Stand-ins <span className="muted">(take over a role when its agent runs out of capacity)</span></legend>
-                  {agents.map((a) => (
-                    <label key={a.id} className="check"><input type="checkbox" checked={standins.includes(a.id)} onChange={(e) => setStandins((s) => (e.target.checked ? [...new Set([...s, a.id])] : s.filter((n) => n !== a.id)))} /> {a.name}</label>
+                  {seats.map((a) => (
+                    <label key={a.name} className="check"><input type="checkbox" checked={standins.includes(a.name)} onChange={(e) => setStandins((s) => (e.target.checked ? [...new Set([...s, a.name])] : s.filter((n) => n !== a.name)))} /> {a.label}</label>
                   ))}
                 </fieldset>
               )}
