@@ -111,12 +111,19 @@ function RunView({ folder, jobId }) {
   const [run, setRun] = useState(null);
   const [error, setError] = useState(null);
   const host = useRef(null);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
 
   useEffect(() => { setAgents(null); api.agents(folder).then(setAgents).catch((e) => setError(String(e.message ?? e))); }, [folder]);
 
   async function start(agentId) {
     setError(null);
-    try { setRun(await api.runJob(jobId, agentId)); } catch (e) { setError(String(e.message ?? e)); }
+    try {
+      const r = await api.runJob(jobId, agentId);
+      // If the view was torn down while the spawn was in flight, the cleanup effect never registered —
+      // kill the session now so it doesn't linger holding the job's lock with no terminal.
+      if (mounted.current) setRun(r); else api.runKill(r.id);
+    } catch (e) { if (mounted.current) setError(String(e.message ?? e)); }
   }
 
   useEffect(() => {

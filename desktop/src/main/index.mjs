@@ -44,18 +44,22 @@ const allowed = new Set();
 const runs = new Map();
 let nextRun = 1;
 
-function killRun(id) {
+// Signal a run's PTY leader AND its process group: the pty child is its own session/group leader, so
+// `-pid` also reaps a child the agent backgrounded, which could otherwise outlive the leader and keep
+// writing to `work`. onExit releases the lock and deletes the entry. `hard` (used on quit) goes straight
+// to SIGKILL and skips the delayed escalation, since the app won't be alive to fire the timer.
+function killRun(id, hard = false) {
   const r = runs.get(id);
   if (!r) return;
   clearTimeout(r.timer);
   clearInterval(r.lease);
-  // onExit (below) releases the job's owner lock and deletes the entry. Escalate to SIGKILL if the first
-  // signal is ignored, so an agent can't hold the lock — and so the job — forever. Gate on the exit flag
-  // onExit sets, not on the pid, to avoid signalling a reused pid.
-  try { r.proc.kill(); } catch {}
-  try { setTimeout(() => { if (!r.exited) { try { r.proc.kill('SIGKILL'); } catch {} } }, 2500).unref?.(); } catch {}
+  const sig = (s) => { try { r.proc.kill(s); } catch {} if (r.proc.pid) { try { process.kill(-r.proc.pid, s); } catch {} } };
+  sig(hard ? 'SIGKILL' : 'SIGHUP');
+  // Escalate to SIGKILL if the first signal is ignored, so an agent can't hold the lock — and the job —
+  // forever. Gate on the exit flag onExit sets, not on the pid, to avoid signalling a reused pid.
+  if (!hard) { try { setTimeout(() => { if (!r.exited) sig('SIGKILL'); }, 2500).unref?.(); } catch {} }
 }
-function killAllRuns() { for (const id of [...runs.keys()]) killRun(id); }
+function killAllRuns(hard = false) { for (const id of [...runs.keys()]) killRun(id, hard); }
 // A job id's live interactive sessions (run ids), and the main-enforced block the Run handoff needs:
 // while a session holds a job, the driver can't drive it (it owns the lock), so revive/retry/resume/
 // re-budget must wait too, or they would queue work the held checkout can't safely take.
@@ -121,7 +125,13 @@ function createWindow() {
     });
   }
 
-  win.on('closed', killAllRuns); // closing the window does not quit the app on macOS, and the driver keeps running, so managed workers must NOT be stopped here — only interactive sessions
+  // End interactive sessions (only those — the driver and its managed workers run on) when the window
+  // closes, when the renderer reloads (dev Cmd+R), or when it crashes, so no PTY is left holding a job's
+  // lock with no terminal attached. Null mainWindow on close so a late onExit doesn't send to a destroyed
+  // window and wedge the run entry.
+  win.on('closed', () => { killAllRuns(); mainWindow = null; });
+  win.webContents.on('did-start-loading', () => killAllRuns()); // first load: runs is empty, a no-op; a reload clears orphans
+  win.webContents.on('render-process-gone', () => killAllRuns());
   mainWindow = win;
   return win;
 }
@@ -243,6 +253,10 @@ app.whenReady().then(() => {
     const { redactor } = await engine('keys.mjs');
     const agent = AGENTS.find((a) => a.id === agentId);
     if (!agent) throw new Error('unknown agent');
+    // Only a self-driving (managed) job's checkout is lock-protected: the engine's step() enforces the
+    // owner lock only when a job has manage.json. A plain CLI `run` job would ignore the lock this
+    // session holds, so a terminal `dispatcher run` could write to `work` alongside the PTY — refuse it.
+    if (!orch.manageOf(jid)) throw new Error('Only a self-driving job can host a session. This job runs from the command line; drive it there.');
     const { work, handle } = takeOver(jid, { acquire: orch.acquire, release: orch.release, load });
     try {
       const command = whereIs(agent, work);
@@ -258,12 +272,13 @@ app.whenReady().then(() => {
       const kickDrain = () => { clearTimeout(entry.timer); entry.timer = setTimeout(() => send(san.drain()), 30); };
       proc.onData((d) => { send(san.push(d)); kickDrain(); });
       proc.onExit(({ exitCode }) => {
+        // Critical cleanup first and unconditionally — a send to a destroyed window must not leave the
+        // lock held or the entry in `runs` (which would wedge the job's controls via refuseIfSession).
         entry.exited = true;
         clearTimeout(entry.timer); clearInterval(lease);
         try { orch.release(handle); } catch { /* a reclaimer already took it */ }
-        send(san.flush());
-        if (mainWindow) mainWindow.webContents.send('run-exit', { id, code: exitCode });
         runs.delete(id);
+        try { send(san.flush()); if (mainWindow) mainWindow.webContents.send('run-exit', { id, code: exitCode }); } catch { /* window went away */ }
         driveTick(); // the job is free again — let the driver pick it up
       });
       return { id, command };
@@ -361,7 +376,7 @@ let quitting = false;
 let mayQuit = false; // set once the workers are gone (or the wait ran out): then the poll's own app.quit() is let through
 app.on('before-quit', (e) => {
   clearInterval(driveTimer);
-  killAllRuns(); // end interactive sessions too, so no agent is orphaned (their locks free on exit, or on reclaim once this pid is gone)
+  killAllRuns(true); // hard-kill interactive sessions (group SIGKILL): the app may exit before a delayed escalation could fire, and a HUP-immune survivor could outlive its lock into a reclaim
   const o = mod.get('orchestrate.mjs'); // already loaded if any managed worker ever started
   if (!o || mayQuit) return;
   if (quitting) { e.preventDefault(); return; } // a second Cmd+Q DURING the hold must not quit early — keep holding so the escalation timer lives
