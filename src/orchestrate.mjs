@@ -178,6 +178,23 @@ export const pauseJob = (id) => setControl(id, { paused: true });
 export const resumeJob = (id) => setControl(id, { paused: false });
 export const killJob = (id) => { setControl(id, { stop: true }); return stopWorkers(id); };
 export const reviveJob = (id) => setControl(id, { stop: false, paused: false, revivedAt: new Date().toISOString() }); // revivedAt supersedes any permission denied before now, so a revived job asks again instead of re-stopping
+// One retry of a genuinely failed step, on a person's say-so. Bound to that step's `began` (ended steps
+// drop their number), so it allows exactly one attempt: once the step re-runs, the newest step has a new
+// `began` and the marker no longer matches, so a second failure blocks again. Never edits the step's json.
+export function retryJob(id) {
+  const job = load(id);
+  const last = job.steps.at(-1);
+  if (!last || last.ok || last.running) throw new Error('this job has no failed step to retry');
+  return setControl(id, { stop: false, paused: false, retry: last.began, revivedAt: new Date().toISOString() });
+}
+export const retryable = (id, lastBegan) => { const r = control(id).retry; return !!r && !!lastBegan && r === lastBegan; };
+// Raise (or change) only a managed job's budget, keeping its goal, mode and guardrails. Budget is merged,
+// so raising steps leaves minutes as they were.
+export function reBudget(id, budget) {
+  const h = acquire(id);
+  try { const cur = manageOf(id); setManage(h, { budget: withBudget({ ...cur?.budget, ...budget }) }); return manageOf(id); }
+  finally { release(h); }
+}
 
 // ---- requests: a question, a permission, a sign-off — each bound to the job revision it was raised at ----
 const reqFile = (id, reqId) => dir('runs', id, `req-${reqId}.json`);

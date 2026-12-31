@@ -110,6 +110,8 @@ function JobControls({ job }) {
   const run = async (fn) => { setErr(null); setBusy(true); try { await fn(); } catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); } };
   const stopped = job.state === 'paused' && /stopped/i.test(job.label);
   const paused = job.state === 'paused' && !stopped;
+  const failed = job.state === 'failed';
+  const raiseBudget = () => run(() => api.jobRebudget(job.id, { steps: (job.budget?.steps ?? 0) + 20, minutes: (job.budget?.minutes ?? 0) + 60 }));
 
   return (
     <div className="controls">
@@ -137,7 +139,9 @@ function JobControls({ job }) {
         </form>
       )}
       <div className="row-acts">
-        {job.managed && (stopped ? <button disabled={busy} onClick={() => run(() => api.jobRevive(job.id))}>Revive</button>
+        {job.managed && failed && <button className="pick" disabled={busy} onClick={() => run(() => api.jobRetry(job.id))}>Retry</button>}
+        {job.managed && job.overBudget && <button className="pick" disabled={busy} onClick={raiseBudget} title="add 20 steps and 60 minutes">Raise budget</button>}
+        {job.managed && !failed && !job.overBudget && (stopped ? <button disabled={busy} onClick={() => run(() => api.jobRevive(job.id))}>Revive</button>
           : paused ? <button disabled={busy} onClick={() => run(() => api.jobResume(job.id))}>Resume</button>
             : <button disabled={busy} onClick={() => run(() => api.jobPause(job.id))}>Pause</button>)}
         {job.managed && !stopped && <button className="warn" disabled={busy} onClick={() => run(() => api.jobKill(job.id))}>Stop this job</button>}

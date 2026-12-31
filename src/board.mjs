@@ -5,7 +5,7 @@ import path from 'node:path';
 import { home, load, alive, chunk } from './run.mjs';
 import { taskOf, WORDS as LABEL } from './tasks.mjs';
 import { clean, cleanLines } from './keys.mjs';
-import { isManaged, manageOf, control, requests, ownerOf, latched, blockReason, budgetBlock } from './orchestrate.mjs';
+import { isManaged, manageOf, control, requests, ownerOf, latched, blockReason, budgetBlock, retryable } from './orchestrate.mjs';
 
 // One word per state, and the colour family a card wears. Kept here, not in the engine's core,
 // because how a thing looks is the screen's business.
@@ -24,7 +24,7 @@ function card(t) {
   // A managed job whose state-deciding step was stopped by a person or the kill switch (not a genuine
   // failure) is retryable, so for the card it reads as paused, not failed. Only managed jobs: an
   // unmanaged CLI job keeps the real 'failed'. o.stopped is from the same step taskOf derived state from.
-  const base = managed && o.state === 'failed' && o.stopped ? 'paused' : o.state;
+  const base = managed && o.state === 'failed' && (o.stopped || retryable(o.id, o.since)) ? 'paused' : o.state;
   let state = base;
   let label = LABEL[base] ?? base;
   let color = COLOR[base] ?? 'slate';
@@ -76,6 +76,8 @@ function card(t) {
     blocked: drivable ? (!!blockReason(o.id, o) || ['failed', 'end', 'waits', 'asks'].includes(state)) : true,
     goal: m?.goal ? h(m.goal).slice(0, 300) : null,
     revision: m?.revision ?? 0,
+    budget: m?.budget ?? null,
+    overBudget: !!(m && budgetBlock(o, m)), // the card offers "Raise budget" instead of a no-op Resume
     requests: reqs,
   };
 }

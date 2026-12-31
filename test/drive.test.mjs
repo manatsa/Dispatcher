@@ -160,6 +160,35 @@ test('a crew the budget cannot afford blocks at the gate, shown as "Budget reach
   assert.ok(c.blocked, 'a budget-blocked job must be left alone by the 4s driver, not retried forever');
 });
 
+test('a failed job retries once per click, then blocks again', async () => {
+  const o = await import('../src/orchestrate.mjs');
+  const { dir } = rig("console.error('boom');process.exit(1)", REVIEW);
+  const { id } = startManaged(dir, 'a doomed page', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  await drive(id);
+  let c = cards().find((x) => x.id === id);
+  assert.equal(c.state, 'failed'); assert.ok(c.blocked, 'a fresh failure is blocked');
+  o.retryJob(id);
+  c = cards().find((x) => x.id === id);
+  assert.ok(!c.blocked, 'after Retry the driver is allowed to run the step again');
+  await drive(id); // re-runs, fails again — a new step with a new `began`
+  c = cards().find((x) => x.id === id);
+  assert.equal(c.state, 'failed'); assert.ok(c.blocked, 'a second failure blocks again without another Retry');
+});
+
+test('raising the budget keeps the goal, mode and guard', async () => {
+  const o = await import('../src/orchestrate.mjs');
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'a reviewed page', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'ship it', budget: { steps: 5, minutes: 10 }, guard: { deny: [], ask: [] } });
+  const before = o.manageOf(id);
+  o.reBudget(id, { steps: before.budget.steps + 20 });
+  const after = o.manageOf(id);
+  assert.equal(after.goal, before.goal, 'goal kept');
+  assert.equal(after.mode, before.mode, 'mode kept');
+  assert.deepEqual(after.guard, before.guard, 'guard kept');
+  assert.equal(after.budget.steps, before.budget.steps + 20, 'steps raised');
+  assert.equal(after.budget.minutes, before.budget.minutes, 'minutes kept (budget merged, not reset)');
+});
+
 test('a crew with a missing worker writes no half-step, so the job is not wedged (and resumes once restored)', async () => {
   const o = await import('../src/orchestrate.mjs');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-miss-'));

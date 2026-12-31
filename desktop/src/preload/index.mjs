@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('dispatcher', {
   jobResume: (id) => ipcRenderer.invoke('job-resume', id),
   jobKill: (id) => ipcRenderer.invoke('job-kill', id),
   jobRevive: (id) => ipcRenderer.invoke('job-revive', id),
+  jobRetry: (id) => ipcRenderer.invoke('job-retry', id),
+  jobRebudget: (id, budget) => ipcRenderer.invoke('job-rebudget', id, budget),
   stopAll: () => ipcRenderer.invoke('stop-all'),
   resumeAll: () => ipcRenderer.invoke('resume-all'),
   jobAnswer: (id, reqId, decision, revision) => ipcRenderer.invoke('job-answer', id, reqId, decision, revision),
