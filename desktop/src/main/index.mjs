@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, dialog, shell, session, protocol } from 'e
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join, resolve, sep } from 'node:path';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import pty from 'node-pty';
 import { asFolder } from './lib.mjs';
 import { readPrefs, setPref } from './prefs.mjs';
@@ -9,6 +10,21 @@ import { classify, commit, commitPlan, initRepo, jobFolder } from './readiness.m
 import { takeOver } from './handoff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+// A Finder/Dock launch gives a GUI app a minimal PATH (no homebrew, nvm or ~/.local), so the agent
+// CLIs the user installed through their shell profile read "not installed" and nothing can run. Ask
+// the login shell for its PATH once at startup and merge it in. Packaged only — a dev run already
+// inherits the launching shell's PATH. Best-effort: on any failure keep the PATH we were given.
+function inheritShellPath() {
+  if (process.platform === 'win32' || !app.isPackaged) return;
+  try {
+    const sh = process.env.SHELL || '/bin/zsh';
+    const out = spawnSync(sh, ['-ilc', 'echo __DP_PATH__:"$PATH"'], { encoding: 'utf8', timeout: 5000 });
+    const m = /__DP_PATH__:(.+)/.exec(out.stdout || '');
+    if (m) process.env.PATH = [...new Set((m[1].trim() + ':' + (process.env.PATH || '')).split(':').filter(Boolean))].join(':');
+  } catch { /* keep the PATH we were launched with */ }
+}
+inheritShellPath();
 
 // The swarm icon. Packaged, electron-builder bakes build/icon.* into the app bundle; running
 // unpackaged (dev), nothing sets the Dock or window icon, so point at the source PNG ourselves.
