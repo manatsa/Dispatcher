@@ -14,6 +14,7 @@ import { clean, cleanLines as lines } from './keys.mjs';
 import { depthOf, show } from './open.mjs';
 import { frame, leftOf, SAID, soonest } from './screen.mjs';
 import { accounts, askAccount, usable } from './accounts.mjs';
+import { cards } from './board.mjs';
 import { howItWent, ownWork } from './analytics.mjs';
 import { chats } from './chats.mjs';
 import { setDepth } from './draw.mjs';
@@ -70,6 +71,7 @@ Sets up a project for coding agents, and tests it against the Dispatcher standar
 
   ${COMMAND} accounts          your AI plans in one place, and what is left of each. Needs no factory (--json: asked once, no screen)
   ${COMMAND} usage             what is used of each plan, and by what (--days 30, --json)
+  ${COMMAND} board             the self-driving jobs and where each stands, as the app's dashboard shows them (--json)
 
   ${COMMAND} run "<task>"      give a task to an agent, in a worktree of its own. For projects you trust
       --with <worker>         which one, from ~/.dispatcher/workers.json or the agents found here
@@ -360,6 +362,23 @@ async function openAll(argv, view) {
 const COLOURS = { green: 32, red: 31, yellow: 33, violet: 35, dim: 90 };
 const paint = (s, colour) => (process.stdout.isTTY && !process.env.NO_COLOR ? `\x1b[${COLOURS[colour]}m${s}\x1b[0m` : s);
 
+// The same job cards the desktop dashboard shows, listed for the terminal. Read-only: it drives
+// nothing. Managed jobs only — ad-hoc `run` sessions are not tracked jobs.
+const unescape = (s) => String(s).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+async function showBoard(argv) {
+  if (argv.some((a) => a !== '--json')) return fail('board takes only --json');
+  const jobs = cards().filter((c) => c.managed);
+  if (argv.includes('--json')) return console.log(JSON.stringify({ version: 1, tool: pkg.version, jobs }, null, 2));
+  if (!jobs.length) return console.log(`No jobs yet. Start one in the app, or with ${COMMAND} run --workflow <name> --goal "<goal>".`);
+  for (const c of jobs) {
+    const dot = c.attention ? `${paint('●', 'yellow')} ` : '  ';
+    const who = c.agents?.length ? paint(`  ${c.group ? '⛓ ' : ''}${c.agents.join(', ')}`, 'dim') : '';
+    const colour = c.color === 'red' ? 'red' : c.color === 'green' || c.color === 'teal' ? 'green' : 'violet';
+    console.log(`${dot}${paint(unescape(c.label), colour)}  ${unescape(c.title)}${who}`);
+    if (c.update) console.log(`    ${paint(unescape(c.update).replace(/\s+/g, ' ').slice(0, 120), 'dim')}`);
+  }
+}
+
 async function main(argv) {
   if (argv[0] === 'run' && !argv.includes('--help')) return runTask(argv.slice(1));
   // A person who starts it plainly gets the screen. An agent has no terminal, and gets the audit.
@@ -367,6 +386,7 @@ async function main(argv) {
   if (argv[0] === 'open' && !argv.includes('--help')) return openAll(argv.slice(1));
   if (argv[0] === 'update' && !argv.includes('--help')) { if (argv.length > 1) return fail('update takes nothing else'); const r = await update(ROOT); if (!r.ok) process.exitCode = 1; return console.log(r.text); }
   if (argv[0] === 'usage' && !argv.includes('--help')) return tellUsage(argv.slice(1));
+  if (argv[0] === 'board' && !argv.includes('--help')) return showBoard(argv.slice(1));
   if (argv[0] === 'accounts' && !argv.includes('--help')) return argv.slice(1).some((a) => a !== '--json') ? fail('accounts takes only --json') : openAll(argv.slice(1), 'accounts');
   if (argv.includes('--help')) return console.log(HELP);
   if (argv.includes('--version')) return console.log(pkg.version);

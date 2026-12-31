@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { cards, jobLog } from '../src/board.mjs';
 import { acquire, setManage, raise, pauseJob } from '../src/orchestrate.mjs';
 
@@ -119,4 +121,20 @@ test('a managed job shows its overlay: a request makes it wait, a pause shows pa
   pauseJob('100005-mng');
   c = cards().find((x) => x.id === '100005-mng');
   assert.equal(c.state, 'waits', 'an open request should outrank a pause'); // request still open
+});
+
+test('the CLI "board" command lists managed jobs and leaves ad-hoc ones out', () => {
+  const home = homeWith({
+    '100006-mng': { task: 'Ship the thing', project: '/tmp/shop', steps: [{ role: 'builder', worker: 'claude', ok: true, handover: 'Built.' }] },
+    '100007-adhoc': { task: 'A plain build', project: '/tmp/x', steps: [{ role: 'builder', worker: 'claude', ok: true, handover: 'Done.' }] },
+  });
+  const h = acquire('100006-mng');
+  setManage(h, { goal: 'ship it', mode: 'solo' }); // only this one is a managed job
+  const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
+  const r = spawnSync(process.execPath, [cli, 'board', '--json'], { env: { ...process.env, DISPATCHER_HOME: home }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  const ids = out.jobs.map((j) => j.id);
+  assert.deepEqual(ids, ['100006-mng'], 'board lists only the managed job');
+  assert.equal(out.jobs[0].goal, 'ship it');
 });
