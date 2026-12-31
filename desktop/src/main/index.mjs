@@ -250,6 +250,7 @@ app.whenReady().then(() => {
   ipcMain.handle('job-revive', async (_e, id) => { (await orch()).reviveJob(jobId(id)); driveTick(); return { ok: true }; });
   ipcMain.handle('job-retry', async (_e, id) => { (await orch()).retryJob(jobId(id)); driveTick(); return { ok: true }; });
   ipcMain.handle('job-rebudget', async (_e, id, budget) => { (await orch()).reBudget(jobId(id), budget); driveTick(); return { ok: true }; });
+  ipcMain.handle('job-handover', async (_e, id, worker) => { const moved = (await orch()).handover(jobId(id), worker); driveTick(); return { ok: !!moved, moved }; });
   ipcMain.handle('stop-all', async () => { (await orch()).latch('stopped from the dashboard'); return { ok: true }; });
   ipcMain.handle('resume-all', async () => { (await orch()).clearStop(); driveTick(); return { ok: true }; });
   ipcMain.handle('job-answer', async (_e, id, reqId, decision, revision) => {
@@ -275,11 +276,12 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('workflows', gated(async (f) => (await engine('flow.mjs')).workflowsOf(f)));
   ipcMain.handle('start-managed', gated(async (f, _e, opts) => {
-    const { task, workflow, does, goal, budget, guard, capacityOptIn } = opts ?? {};
+    const { task, workflow, does, goal, budget, guard, capacityOptIn, standins } = opts ?? {};
     if (typeof task !== 'string' || typeof workflow !== 'string' || !does || typeof does !== 'object') throw new Error('task, workflow and does are required');
     const classes = (v) => { const a = Array.isArray(v) ? v : []; if (a.length > 12 || a.some((c) => typeof c !== 'string' || !/^[a-z][a-z-]{0,20}$/.test(c))) throw new Error('a guardrail class must be 1–21 lowercase letters or hyphens'); return a; };
     const guardrails = guard && typeof guard === 'object' ? { deny: classes(guard.deny), ask: classes(guard.ask) } : null;
-    const r = (await orch()).startManaged(f, task.slice(0, 4000), { workflow, does, goal: typeof goal === 'string' ? goal : undefined, budget: budget && typeof budget === 'object' ? budget : {}, guard: guardrails, capacityOptIn: !!capacityOptIn });
+    const stand = (Array.isArray(standins) ? standins : []).filter((n) => typeof n === 'string').slice(0, 24);
+    const r = (await orch()).startManaged(f, task.slice(0, 4000), { workflow, does, goal: typeof goal === 'string' ? goal : undefined, budget: budget && typeof budget === 'object' ? budget : {}, guard: guardrails, capacityOptIn: !!capacityOptIn, standins: stand });
     driveTick();
     return r;
   }));

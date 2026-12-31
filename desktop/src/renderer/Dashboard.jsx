@@ -87,6 +87,7 @@ function JobDrawer({ job }) {
     <div className="drawer">
       <JobControls job={job} />
       {job.goal && <div className="muted">Goal: {job.goal}</div>}
+      {job.handover?.length > 0 && <div className="handover-note">⇄ {job.handover.map((m) => `${m.from} ran out — ${m.to} took over ${m.role}`).join('; ')}</div>}
       {job.verdict && <div className="muted">Last verdict: {job.verdict}</div>}
       <div className="steps-line">
         {job.steps.map((s, i) => (
@@ -111,6 +112,8 @@ function JobControls({ job }) {
   const stopped = job.state === 'paused' && /stopped/i.test(job.label);
   const paused = job.state === 'paused' && !stopped;
   const failed = job.state === 'failed';
+  const held = job.label === 'Held'; // a capacity hold: the agent is out, and a stand-in could take over
+  const canHandOver = (failed || held) && (job.standins?.length > 0) && !!job.worker;
   const raiseBudget = () => run(() => api.jobRebudget(job.id, { steps: (job.budget?.steps ?? 0) + 20, minutes: (job.budget?.minutes ?? 0) + 60 }));
 
   return (
@@ -140,6 +143,7 @@ function JobControls({ job }) {
       )}
       <div className="row-acts">
         {job.managed && failed && <button className="pick" disabled={busy} onClick={() => run(() => api.jobRetry(job.id))}>Retry</button>}
+        {job.managed && canHandOver && <button disabled={busy} onClick={() => run(() => api.jobHandover(job.id, job.worker))} title="hand this agent's role to a pre-approved stand-in">Give to another agent</button>}
         {job.managed && job.overBudget && <button className="pick" disabled={busy} onClick={raiseBudget} title="add 20 steps and 60 minutes">Raise budget</button>}
         {job.managed && !failed && !job.overBudget && (stopped ? <button disabled={busy} onClick={() => run(() => api.jobRevive(job.id))}>Revive</button>
           : paused ? <button disabled={busy} onClick={() => run(() => api.jobResume(job.id))}>Resume</button>
@@ -278,6 +282,7 @@ function NewJob({ onClose }) {
   const [deny, setDeny] = useState('');
   const [ask, setAsk] = useState('');
   const [optIn, setOptIn] = useState(false);
+  const [standins, setStandins] = useState([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
 
@@ -300,7 +305,7 @@ function NewJob({ onClose }) {
       const budget = steps.trim() && Number(steps) > 0 ? { steps: Number(steps) } : {};
       const classes = (s) => s.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean);
       const guard = deny.trim() || ask.trim() ? { deny: classes(deny), ask: classes(ask) } : null;
-      await api.startManaged(folder, { task: task.trim(), workflow: wf, does, goal: goal.trim(), budget, guard, capacityOptIn: optIn });
+      await api.startManaged(folder, { task: task.trim(), workflow: wf, does, goal: goal.trim(), budget, guard, capacityOptIn: optIn, standins });
       onClose();
     } catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
   };
@@ -333,6 +338,14 @@ function NewJob({ onClose }) {
               <label>Never allow <span className="muted">(comma-separated, e.g. push, delete)</span><input value={deny} onChange={(e) => setDeny(e.target.value)} placeholder="optional" /></label>
               <label>Ask me first <span className="muted">(e.g. spend, network)</span><input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="optional" /></label>
               <label className="check"><input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} /> Run even when an agent's usage can't be measured</label>
+              {agents.length > 1 && (
+                <fieldset className="standins">
+                  <legend>Stand-ins <span className="muted">(take over a role when its agent runs out of capacity)</span></legend>
+                  {agents.map((a) => (
+                    <label key={a.id} className="check"><input type="checkbox" checked={standins.includes(a.name)} onChange={(e) => setStandins((s) => (e.target.checked ? [...new Set([...s, a.name])] : s.filter((n) => n !== a.name)))} /> {a.name}</label>
+                  ))}
+                </fieldset>
+              )}
               <button className="pick" disabled={!ready || busy} onClick={start}>{busy ? 'Starting…' : 'Start it driving'}</button>
             </>
           )}

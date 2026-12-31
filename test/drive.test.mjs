@@ -160,6 +160,48 @@ test('a crew the budget cannot afford blocks at the gate, shown as "Budget reach
   assert.ok(c.blocked, 'a budget-blocked job must be left alone by the 4s driver, not retried forever');
 });
 
+test('handover gives a stand-in the role its agent can no longer fill, and the job runs with it', async () => {
+  const o = await import('../src/orchestrate.mjs');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-ho-'));
+  const node = (js) => ['-e', `const fs=require('fs');const told=process.argv[1];${js}`, '{task}'];
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [
+    { name: 'w', command: process.execPath, run: { builder: node("console.log('b')"), reviewer: node("console.log('r')") } },
+    { name: 'w2', command: process.execPath, run: { builder: node("fs.appendFileSync('page.txt','x');console.log('Wrote it\\nNext: read')"), reviewer: node(REVIEW) } },
+  ] }));
+  const dir = project({ ...FILES });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  process.env.DISPATCHER_HOME = home;
+  const { id } = startManaged(dir, 'a page', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', standins: ['w2'] });
+  const moved = o.handover(id, 'w'); // w ran out; w2 stands in
+  assert.deepEqual(o.seatsOf(id), { writer: 'w2', editor: 'w2' }, 'both seats w held pass to the stand-in');
+  assert.ok(moved.some((m) => m.from === 'w' && m.to === 'w2'), `the move is recorded: ${JSON.stringify(moved)}`);
+  await drive(id);
+  const ran = load(id).steps.find((s) => s.worker === 'w2');
+  assert.ok(ran, `the job should run with the stand-in after handover: ${JSON.stringify(load(id).steps.map((s) => s.worker))}`);
+  const c = cards().find((x) => x.id === id);
+  assert.ok(c.agents.includes('w2'), 'the card chip shows the stand-in now');
+  assert.ok(c.handover?.length, 'the card carries the handover for display');
+});
+
+test('handover holds when there is no stand-in, and refuses one the guardrails cannot keep', async () => {
+  const o = await import('../src/orchestrate.mjs');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-ho2-'));
+  const node = (js) => ['-e', `const fs=require('fs');const told=process.argv[1];${js}`, '{task}'];
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [
+    { name: 'w', command: process.execPath, run: { builder: node("console.log('b')"), reviewer: node("console.log('r')") } },
+    { name: 'wpush', command: process.execPath, push: true, run: { builder: node("console.log('b')"), reviewer: node("console.log('r')") } }, // cannot be kept from push
+  ] }));
+  const dir = project({ ...FILES });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  process.env.DISPATCHER_HOME = home;
+  const none = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', standins: [] });
+  assert.equal(o.handover(none.id, 'w'), null, 'no stand-in: handover holds');
+  assert.deepEqual(o.seatsOf(none.id), {}, 'no seat changed');
+  const guarded = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x', guard: { deny: ['push'], ask: [] }, standins: ['wpush'] });
+  assert.equal(o.handover(guarded.id, 'w'), null, 'a stand-in that cannot be kept from a denied class is refused');
+  assert.deepEqual(o.seatsOf(guarded.id), {}, 'no seat changed when the only stand-in fails the guard');
+});
+
 test('a failed job retries once per click, then blocks again', async () => {
   const o = await import('../src/orchestrate.mjs');
   const { dir } = rig("console.error('boom');process.exit(1)", REVIEW);

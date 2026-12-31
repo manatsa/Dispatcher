@@ -5,7 +5,7 @@ import path from 'node:path';
 import { home, load, alive, chunk } from './run.mjs';
 import { taskOf, WORDS as LABEL } from './tasks.mjs';
 import { clean, cleanLines } from './keys.mjs';
-import { isManaged, manageOf, control, requests, ownerOf, latched, blockReason, budgetBlock, retryable } from './orchestrate.mjs';
+import { isManaged, manageOf, control, requests, ownerOf, latched, blockReason, budgetBlock, retryable, doesFor, lastHandover } from './orchestrate.mjs';
 
 // One word per state, and the colour family a card wears. Kept here, not in the engine's core,
 // because how a thing looks is the screen's business.
@@ -19,7 +19,7 @@ function card(t) {
     : o.state === 'failed' ? `Stopped: ${o.why}`
       : o.ask ? o.ask : o.stop ? o.stop : (LABEL[o.state] ?? o.state);
   const managed = isManaged(o.id);
-  const members = t.does ? [...new Set(Object.values(t.does).filter(Boolean))] : []; // the agents the job collaborates with, from the team it started with
+  const members = t.does ? [...new Set(Object.values(doesFor(t)).filter(Boolean))] : []; // the agents the job works with now, with any handover stand-in in place of the one it replaced
   const drivable = managed || !!t.flow; // a workflow job can self-drive; a plain build/review cannot
   // A managed job whose state-deciding step was stopped by a person or the kill switch (not a genuine
   // failure) is retryable, so for the card it reads as paused, not failed. Only managed jobs: an
@@ -78,6 +78,8 @@ function card(t) {
     revision: m?.revision ?? 0,
     budget: m?.budget ?? null,
     overBudget: !!(m && budgetBlock(o, m)), // the card offers "Raise budget" instead of a no-op Resume
+    standins: m?.standins ?? [], // stand-ins the person pre-approved; the card offers "Give to another agent" when any exist
+    handover: managed ? lastHandover(o.id) : null, // the latest role handover, for the card and drawer to show
     requests: reqs,
   };
 }

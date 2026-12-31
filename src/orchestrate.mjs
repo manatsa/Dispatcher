@@ -239,6 +239,15 @@ export function budgetBlock(run, m) {
   return null;
 }
 
+// ---- seats: a per-job override of which worker fills a role, so a role can be handed to a stand-in
+// without touching the task's own `does` (immutable) or the manage overlay (whose revision would
+// invalidate open grants). `tried` remembers who has already held a seat, so handover doesn't loop. ----
+const seatsFile = (id) => dir('runs', id, 'seats.json');
+const seatsRec = (id) => readJson(seatsFile(id)) ?? {};
+export const seatsOf = (id) => seatsRec(id).seats ?? {};
+// The worker that actually fills each role now: the task's `does`, with any handover override on top.
+export const doesFor = (job) => ({ ...(job.does ?? {}), ...seatsOf(job.id) });
+
 // ---- a short, self-clearing hold the owner sets when a worker's account is used up for now ----
 // Read by id alone, so the board (which has only the card model) and the loop (which has the run)
 // both see it; it expires on its own, so a recovered account is driven again without an answer.
@@ -362,7 +371,7 @@ export function claimHeadroom(id, want, used, cap = 64) {
 // bounded: only accounts whose reading is not fresh, each at most once, and only this job's team.
 export async function refreshAccounts(id, now = Date.now()) {
   let job; try { job = load(id); } catch { return; }
-  const named = new Set(Object.values(job.does ?? {}).filter(Boolean));
+  const named = new Set(Object.values(doesFor(job)).filter(Boolean));
   const team = withPresets(workers(AGENTS, job.work)).filter((w) => named.has(w.name));
   const rows = accounts();
   const seen = new Set();
@@ -373,12 +382,55 @@ export async function refreshAccounts(id, now = Date.now()) {
   }
 }
 
+// Hand a role its owner can no longer fill (its account is used up) to a pre-approved stand-in. The
+// person picks the stand-ins when the job starts, so this starts no agent they did not choose. A
+// stand-in must be installed, have capacity, pass the job's guardrails, and not already have held and
+// lost this seat (`tried`). Writes the new seat to seats.json (not the manage overlay, so open grants
+// keep their revision) and records the move for the card and log. Returns the moves, or null.
+export const lastHandover = (id) => seatsRec(id).last ?? null;
+export function handover(id, fullName) {
+  let job; try { job = load(id); } catch { return null; }
+  const eff = doesFor(job);
+  const roles = Object.keys(eff).filter((r) => eff[r] === fullName);
+  if (!roles.length) return null;
+  const standins = (manageOf(id)?.standins ?? []).filter((n) => n && n !== fullName);
+  if (!standins.length) return null;
+  const all = withPresets(workers(AGENTS, job.work));
+  const guard = manageOf(id)?.guard;
+  const rec = seatsRec(id);
+  const seats = { ...(rec.seats ?? {}) };
+  const tried = { ...(rec.tried ?? {}) };
+  const inUse = new Set(Object.values(eff)); // prefer a stand-in not already filling another role here
+  const moved = [];
+  for (const role of roles) {
+    const done = [...(tried[role] ?? []), fullName]; // never hand back to a worker already burnt out of this seat
+    // A stand-in must be installed, have capacity, and be keepable from every denied class (the pure
+    // check — guardCheck raises a request as a side effect, which screening must not do).
+    const fit = (name) => { const w = all.find((x) => x.name === name); return w && !done.includes(name) && ['ok', 'exempt'].includes(capacityOf(w)) && unenforceableDeny(job.project, { [role]: name }, guard).length === 0 ? w : null; };
+    const pick = standins.filter((n) => fit(n)).sort((a, b) => (inUse.has(a) ? 1 : 0) - (inUse.has(b) ? 1 : 0));
+    if (!pick.length) continue;
+    const to = pick[0];
+    seats[role] = to; tried[role] = done; inUse.add(to);
+    moved.push({ role, from: fullName, to });
+  }
+  if (!moved.length) return null;
+  writeAtomic(seatsFile(id), { seats, tried, at: new Date().toISOString(), last: moved });
+  clearHold(id);
+  return moved;
+}
+
 // Why this worker may not run now on capacity grounds (permit seam — the worker is known).
 export function capacityBlock(id, workerOrList) {
   const list = Array.isArray(workerOrList) ? workerOrList : [workerOrList]; // a crew weighs every reviewer at once
   const vs = list.map((w) => [w, capacityOf(w)]);
   const full = vs.find(([, v]) => v === 'full');
-  if (full) { setHold(id, `every account for "${full[0].name}" is used up for now`); return 'used up for now'; }
+  if (full) {
+    // The agent is out of capacity. Before parking the job, try to hand its seat to a stand-in; if one
+    // takes over, this tick still stops (the seat changed) and the next picks the stand-in up.
+    const moved = handover(id, full[0].name);
+    if (moved) return moved.map((mv) => `${mv.from} ran out, ${mv.to} is taking over ${mv.role}`).join('; ');
+    setHold(id, `every account for "${full[0].name}" is used up for now`); return 'used up for now';
+  }
   const unknown = vs.filter(([, v]) => v === 'unknown');
   if (unknown.length && !manageOf(id)?.capacityOptIn) { // an unmeasurable agent must be allowed by the person, unless they opted in
     for (const [w] of unknown) { const r = askPermission(id, w, ['usage'], (x) => `"${x.name}"'s usage can't be measured. Run it anyway?`); if (r) return r; }
@@ -397,7 +449,7 @@ export function capacityBlock(id, workerOrList) {
 // A worker for a role, from the team the job was started with. Throws if that worker is not installed here.
 export function pickerFor(job) {
   const all = withPresets(workers(AGENTS, job.work)); // a preset name passes the start-time check, so the driver must resolve it too
-  const does = job.does ?? {};
+  const does = doesFor(job); // a handed-over role resolves to its stand-in, not the worker the job started with
   return (role) => {
     const name = does[role];
     const w = all.find((x) => x.name === name);
@@ -430,7 +482,7 @@ export function unenforceableDeny(top, does, guard) {
   return guard.deny.filter((c) => chosen.some((w) => !(w.enforce ?? []).includes(c)));
 }
 
-export function startManaged(top, task, { workflow, does, goal, budget, cap = 4, guard = null, capacityOptIn = false }) {
+export function startManaged(top, task, { workflow, does, goal, budget, cap = 4, guard = null, capacityOptIn = false, standins = [] }) {
   const flow = flowOf(top, workflow);
   // A step with two or more reviewers runs them in one process group; without a group-kill (Windows)
   // the kill switch could not stop them, so refuse such a workflow there at creation, not mid-run.
@@ -442,13 +494,13 @@ export function startManaged(top, task, { workflow, does, goal, budget, cap = 4,
   const job = start(top, task, { flow, does });
   const h = acquire(job.id);
   const mode = new Set(Object.values(does ?? {}).filter(Boolean)).size >= 2 ? 'group' : 'workflow'; // 2+ agents sharing one worktree is a group; they take turns, which the single owner already serialises
-  try { setManage(h, { goal: goal || task, budget: withBudget(budget), guard, caps: { cap }, mode, capacityOptIn: !!capacityOptIn, createdBy: 'desktop' }); } finally { release(h); }
+  try { setManage(h, { goal: goal || task, budget: withBudget(budget), guard, caps: { cap }, mode, capacityOptIn: !!capacityOptIn, standins: [...new Set((standins ?? []).filter(Boolean))], createdBy: 'desktop' }); } finally { release(h); }
   return { id: job.id, work: job.work };
 }
 
 // Turn an existing workflow job into a self-driving one, or change its goal/budget/guardrails.
 export function adopt(id, { goal, budget, cap = 4, guard, capacityOptIn }) {
-  if (guard !== undefined) { const job = load(id); const gaps = unenforceableDeny(job.project, job.does, guard); if (gaps.length) throw new Error(`No assigned worker can be kept from: ${gaps.join(', ')}. Use "ask me first" instead, or a worker that can be sandboxed.`); }
+  if (guard !== undefined) { const job = load(id); const gaps = unenforceableDeny(job.project, doesFor(job), guard); if (gaps.length) throw new Error(`No assigned worker can be kept from: ${gaps.join(', ')}. Use "ask me first" instead, or a worker that can be sandboxed.`); }
   const h = acquire(id);
   try { return setManage(h, { goal, budget: withBudget(budget), ...(guard === undefined ? {} : { guard }), ...(capacityOptIn === undefined ? {} : { capacityOptIn: !!capacityOptIn }), caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); }
   finally { release(h); }
