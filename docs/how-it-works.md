@@ -80,7 +80,7 @@ One thing is outside its reach: `npx` itself follows a project's `.npmrc`. In a 
 
 ## The source
 
-Under 8,700 lines of plain JavaScript, with no build step.
+Under 8,800 lines of plain JavaScript, with no build step.
 
 | File | Holds |
 |---|---|

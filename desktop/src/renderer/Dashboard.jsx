@@ -278,8 +278,8 @@ export default function Dashboard({ onSelect } = {}) {
       )}
       <div className={`dash-body ${rail ? '' : 'no-rail'}`}>
         {jobs && jobs.length > 0 && (
-          <aside className={`rail ${rail ? '' : 'collapsed'}`} aria-label="jobs" aria-hidden={!rail}>
-            <ul className="rail-list">
+          <aside className={`rail ${rail ? '' : 'collapsed'}`} aria-label="jobs">
+            {rail && <ul className="rail-list">
               {order.map((job) => (
                 <li key={job.id}>
                   <button
@@ -293,7 +293,7 @@ export default function Dashboard({ onSelect } = {}) {
                   </button>
                 </li>
               ))}
-            </ul>
+            </ul>}
           </aside>
         )}
         <div className={`board ${view}`} ref={host}>
@@ -339,7 +339,7 @@ function NewJob({ onClose }) {
 
   const loadId = useRef(0); // ignores a readiness result for a folder that is no longer selected
   const onReady = async (f, r, my) => { if (my !== undefined && my !== loadId.current) return; setRdy(r); if (r.factory === 'ready') { const sw = await api.seatable(f).catch(() => []); if (my !== undefined && my !== loadId.current) return; setSeats(sw); setWf(r.workflows[0]?.id ?? ''); } };
-  const needsSetup = (r) => r && r.git && !r.subdir && (r.factory === 'none' || r.factory === null);
+  const needsSetup = (r) => r && r.git && !r.subdir && r.factory === 'none';
 
   const load = async (f) => {
     const my = ++loadId.current;
@@ -519,7 +519,7 @@ function SetupGate({ rdy, preview, note, busy, onInit, onSetup, onCommit, onRech
   );
   if (rdy.factory === 'faulty') return <p className="error">This project's factory has a fault, so no job can run yet: {rdy.detail}</p>;
   if (rdy.factory === 'no-workflow') return <p className="warn-note">This project's factory has no workflow a job can run. Add one in its <code>factory/workflows</code>, then reopen this.</p>;
-  if (rdy.factory === 'none' || rdy.factory === null) return (
+  if (rdy.factory === 'none') return (
     <div className="setup-gate">
       <p>This project has no Dispatcher setup yet. Dispatcher adds the missing files — it changes, deletes and commits nothing. Committing is left to you or the agent.</p>
       {preview && preview.files?.length > 0 && (

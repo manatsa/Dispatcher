@@ -260,28 +260,52 @@ export const list = () => { const runs = path.join(home(), 'runs'); return fs.ex
 // Whether HEAD already carries a factory, so a workflow job can start from HEAD directly.
 const headHasFactory = (root) => HOMES.some((h) => { const r = git(root, ['show', '--no-textconv', `HEAD:${h}/factory.json`]); return r.status === 0 && isFactory(r.stdout); });
 
+// A path that looks like a credential or key, matched on its own name (and a few secret directories),
+// so the factory's own files are kept but a stray secret under it is not. Mirrors the desktop commit
+// path's isSecret, kept here so the engine needs no desktop import.
+function looksSecret(p) {
+  if (/(^|\/)\.(aws|ssh|gnupg)\//.test(p)) return true;
+  const base = p.split('/').pop();
+  if (/^\.env(\.|$)/.test(base) && !/\.(example|sample|samples|template|templates|dist|defaults?)$/.test(base)) return true;
+  if (base === '.envrc' || /(^|[.])env$/.test(base)) return true;
+  if (/\.(pem|key|p12|pfx|keystore|jks|ppk|asc)$/i.test(base)) return true;
+  if (/(^|[._-])(id_(rsa|dsa|ecdsa|ed25519)|deploy_key)$/.test(base)) return true;
+  if (/_key$/.test(base) && !/\.pub$/.test(base)) return true;
+  if (/(adminsdk|service-account)[^/]*\.json$/i.test(base)) return true;
+  if (/^credentials$/.test(base) || /credentials[^/]*\.(json|ya?ml|ini)$/i.test(base)) return true;
+  return false;
+}
+
 // A throwaway commit: HEAD's tree plus the on-disk setup files (the factory home and the top-level
 // instruction files), with HEAD as its parent. Lets a workflow job run before the person commits the
-// setup, without touching their index, branch or HEAD. Only the named paths are added, so other dirty
-// files and secrets elsewhere stay out of the job. Falls back to HEAD if any git step fails.
+// setup, without touching their index, branch or HEAD. Only these named paths are added — other dirty
+// files stay out — and secret-looking files under them are held back. Throws (stop) on a git failure,
+// so a job never starts silently without its factory.
 function snapshot(root, head) {
   const home = HOMES.find((h) => isFactory(readInside(root, `${h}/factory.json`)));
   if (!home) return head;
-  // A private index, so the person's own index is never touched. shortcut: left in the OS temp dir
-  // (like state()'s indexes) because removing it here would be the one unlink src/ must never contain;
-  // the OS reclaims it. Upgrade only if these accumulate enough to matter.
+  // A private index, so the person's own index is never touched. shortcut: left in the OS temp dir;
+  // removing it here would be the one unlink src/ must never contain, and the OS reclaims it. Upgrade
+  // only if these accumulate enough to matter.
   const index = path.join(os.tmpdir(), `dispatcher-snap-${process.pid}-${Date.now()}`);
   const env = { GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: '0' };
-  if (git(root, ['read-tree', head], { env }).status !== 0) return head;
+  if (git(root, ['read-tree', head], { env }).status !== 0) stop('Could not read this project to set up the job');
   const add = ['AGENTS.md', 'CLAUDE.md', home].filter((p) => fs.existsSync(path.join(root, p)));
-  if (git(root, ['add', '--', ...add], { env, maxBuffer: 1 << 28 }).status !== 0) return head;
+  // -f so a gitignored setup path (a common .gitignore of CLAUDE.md, or of the factory folder) is
+  // still captured: a plain `git add` of a named ignored path fails or silently skips it, which would
+  // leave the job's worktree with no factory to read. This base is throwaway, never the person's branch.
+  if (git(root, ['add', '-f', '--', ...add], { env, maxBuffer: 1 << 28 }).status !== 0) stop('Could not stage the setup files for the job');
+  const staged = (git(root, ['diff', '--cached', '--name-only', '-z'], { env }).stdout || '').split('\0').filter(Boolean);
+  const secret = staged.filter(looksSecret);
+  if (secret.length) git(root, ['rm', '--cached', '-q', '--', ...secret], { env });
   const tree = git(root, ['write-tree'], { env });
-  if (tree.status !== 0) return head;
+  if (tree.status !== 0) stop('Could not snapshot the setup for the job');
   const name = git(root, ['config', 'user.name']).stdout.trim();
   const email = git(root, ['config', 'user.email']).stdout.trim();
   const who = name && email ? [] : ['-c', 'user.name=Dispatcher', '-c', 'user.email=dispatcher@localhost'];
   const c = git(root, [...who, 'commit-tree', tree.stdout.trim(), '-p', head, '-m', 'Dispatcher: set up for this job'], { env });
-  return c.status === 0 ? c.stdout.trim() : head;
+  if (c.status !== 0) stop('Could not record the setup snapshot for the job');
+  return c.stdout.trim();
 }
 
 // The commit a workflow job starts from: HEAD when the factory is committed there, else a snapshot of

@@ -231,6 +231,33 @@ test('a workflow job runs from a snapshot when the factory is not committed, lea
   assert.equal(git(dir, 'show', `${base}:a.txt`), 'one', 'the base keeps the committed app file, not the dirty copy');
 });
 
+test('the snapshot captures a gitignored setup path but holds back secrets under the factory', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-home-'));
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: process.execPath, run: { builder: ['-e', BUILD, '{task}'], reviewer: ['-e', READ, '{task}'] } }] }));
+  const role = (m) => `---\nname: R\ndoes: works\n${m}---\n`;
+  const page = '---\nname: Page\ndoes: a\nstarts: b\ndone: c\n---\n## Write\n- By: writer\n- Next: read, when done\n## Read\n- By: editor\n- Next: publish, when fine\n## Publish\n- By: lead\n';
+  // Commit only the app and a .gitignore that ignores CLAUDE.md and the factory's roles folder.
+  const dir = project({ 'AGENTS.md': '# x\n', 'a.txt': 'one\n', '.gitignore': 'CLAUDE.md\nfactory/roles/\n' });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  const head = git(dir, 'rev-parse', 'HEAD');
+  for (const [f, t] of Object.entries({ 'CLAUDE.md': '@AGENTS.md\n', 'factory/factory.json': '{"dispatcher":1,"name":"news"}', 'factory/roles/lead.md': role(''), 'factory/roles/writer.md': role('edits: yes\n'), 'factory/roles/editor.md': role('reviews: yes\n'), 'factory/workflows/page.md': page, 'factory/secret.key': 'PRIVATE\n' })) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t);
+  }
+  const out = spawnSync(process.execPath, [CLI, 'run', 'go', '--workflow', 'page'], { cwd: dir, encoding: 'utf8', env: { ...process.env, DISPATCHER_HOME: home } });
+  const id = fs.readdirSync(path.join(home, 'runs'))[0];
+  assert.ok(id, out.stderr);
+  const base = JSON.parse(fs.readFileSync(path.join(home, 'runs', id, 'task.json'), 'utf8')).base;
+  assert.equal(git(dir, 'rev-parse', `${base}^`), head);
+  const inBase = (f) => spawnSync('git', ['-C', dir, 'cat-file', '-e', `${base}:${f}`]).status === 0;
+  // The gitignored CLAUDE.md and the ignored roles folder are still in the base, so the job has its factory.
+  assert.ok(inBase('CLAUDE.md'), 'gitignored CLAUDE.md is captured');
+  assert.ok(inBase('factory/roles/writer.md'), 'gitignored factory/roles is captured');
+  assert.ok(inBase('factory/workflows/page.md'));
+  assert.ok(fs.existsSync(path.join(home, 'runs', id, 'work', 'factory', 'roles', 'writer.md')), 'the worktree holds the roles');
+  // The secret under the factory is held back.
+  assert.equal(inBase('factory/secret.key'), false, 'a secret under the factory is not in the base');
+});
+
 test('a hook that calls us sends no commit to the person\'s branch, and a branch called dispatcher is no obstacle', () => {
   const r = build("require('child_process').execSync('git add -A && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x');console.log('Done')");
   git(r.dir, 'branch', 'dispatcher');
