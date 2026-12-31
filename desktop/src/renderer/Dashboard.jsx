@@ -276,7 +276,7 @@ export default function Dashboard({ onSelect } = {}) {
       {jobs && jobs.length === 0 && (
         <p className="muted empty">No tracked jobs yet. Start one with <b>+ New job</b>, or with <code>dispatcher run --workflow &lt;name&gt;</code> in a project. Open a job to inspect it, or start an agent in its working copy from its Run tab.</p>
       )}
-      <div className={`dash-body ${rail ? '' : 'no-rail'}`}>
+      <div className={`dash-body ${rail && jobs && jobs.length > 0 ? '' : 'no-rail'}`}>
         {jobs && jobs.length > 0 && (
           <aside className={`rail ${rail ? '' : 'collapsed'}`} aria-label="jobs">
             {rail && <ul className="rail-list">
