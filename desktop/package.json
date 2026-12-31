@@ -27,6 +27,7 @@
     "directories": { "output": "dist", "buildResources": "build" },
     "files": ["out/**"],
     "extraResources": [
+      { "from": "../package.json", "to": "engine/package.json" },
       { "from": "../src", "to": "engine/src" },
       { "from": "../agents", "to": "engine/agents" },
       { "from": "../factories", "to": "engine/factories" },
