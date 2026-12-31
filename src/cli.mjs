@@ -15,7 +15,7 @@ import { depthOf, show } from './open.mjs';
 import { frame, leftOf, SAID, soonest } from './screen.mjs';
 import { accounts, askAccount, usable } from './accounts.mjs';
 import { cards } from './board.mjs';
-import { startManaged, drive } from './orchestrate.mjs';
+import { startManaged, drive, reviveJob, resolve as resolveReq, requests, isManaged } from './orchestrate.mjs';
 import { howItWent, ownWork } from './analytics.mjs';
 import { chats } from './chats.mjs';
 import { setDepth } from './draw.mjs';
@@ -73,6 +73,9 @@ Sets up a project for coding agents, and tests it against the Dispatcher standar
   ${COMMAND} accounts          your AI plans in one place, and what is left of each. Needs no factory (--json: asked once, no screen)
   ${COMMAND} usage             what is used of each plan, and by what (--days 30, --json)
   ${COMMAND} board             the self-driving jobs and where each stands, as the app's dashboard shows them (--json)
+  ${COMMAND} drive <id>        drive a self-driving job on to its next gate (resume a held or revived one)
+  ${COMMAND} answer <id> <...> answer a job's open question, or grant/deny a permission it asked for, then drive on
+  ${COMMAND} revive <id>       revive a stopped or kill-switched job, then drive it on
 
   ${COMMAND} run "<task>"      give a task to an agent, in a worktree of its own. For projects you trust
       --with <worker>         which one, from ~/.dispatcher/workers.json or the agents found here
@@ -430,6 +433,30 @@ async function showBoard(argv) {
   }
 }
 
+// Steer a self-driving job from the terminal, the way the dashboard does: revive it after a stop or
+// the kill switch, answer an open question/permission, then drive it on to its next gate.
+async function steerJob(verb, argv) {
+  const id = argv.find((a) => !a.startsWith('-'));
+  if (!id) return fail(`${COMMAND} ${verb} needs a job id — see them with ${COMMAND} board`);
+  try {
+    if (!isManaged(id)) return fail('that is not a self-driving job; steer a plain task with run --on');
+    if (verb === 'revive') reviveJob(id);
+    else if (verb === 'answer') {
+      const words = argv.filter((a) => a !== id && !a.startsWith('-')).join(' ').trim();
+      const open = requests(id);
+      if (!open.length) return fail('that job has no open question or request right now');
+      const req = open[0];
+      const decision = words || (req.kind === 'signoff' ? 'yes' : '');
+      if (!decision) return fail(`answer it: ${COMMAND} answer ${id} grant  (or deny, or free text)`);
+      resolveReq(id, req.reqId, decision, req.revision);
+    }
+    await drive(id, { tell: ({ worker: w, role: by, done }) => console.error(done ? `  ${done.ok ? 'done' : done.why}` : `${by ?? 'step'}: ${w?.name ?? ''}`) });
+    const card = cards().find((x) => x.id === id);
+    if (['failed', 'broken'].includes(card?.state)) process.exitCode = 1;
+    return console.log(lines(`${card ? `${card.label}${card.update ? `: ${card.update.replace(/\s+/g, ' ').slice(0, 240)}` : ''}` : 'done'}\nSee it: ${COMMAND} board`));
+  } catch (e) { process.exitCode = 2; return console.error(clean(e.message)); }
+}
+
 async function main(argv) {
   if (argv[0] === 'run' && !argv.includes('--help')) return runTask(argv.slice(1));
   // A person who starts it plainly gets the screen. An agent has no terminal, and gets the audit.
@@ -438,6 +465,7 @@ async function main(argv) {
   if (argv[0] === 'update' && !argv.includes('--help')) { if (argv.length > 1) return fail('update takes nothing else'); const r = await update(ROOT); if (!r.ok) process.exitCode = 1; return console.log(r.text); }
   if (argv[0] === 'usage' && !argv.includes('--help')) return tellUsage(argv.slice(1));
   if (argv[0] === 'board' && !argv.includes('--help')) return showBoard(argv.slice(1));
+  if (['drive', 'answer', 'revive'].includes(argv[0]) && !argv.includes('--help')) return steerJob(argv[0], argv.slice(1));
   if (argv[0] === 'accounts' && !argv.includes('--help')) return argv.slice(1).some((a) => a !== '--json') ? fail('accounts takes only --json') : openAll(argv.slice(1), 'accounts');
   if (argv.includes('--help')) return console.log(HELP);
   if (argv.includes('--version')) return console.log(pkg.version);

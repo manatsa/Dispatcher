@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cards, jobLog } from '../src/board.mjs';
-import { acquire, setManage, raise, pauseJob } from '../src/orchestrate.mjs';
+import { acquire, setManage, raise, pauseJob, killJob, control, requests } from '../src/orchestrate.mjs';
 
 // A Dispatcher home with hand-written run dirs, so the board can be read without starting an agent.
 function homeWith(runs) {
@@ -195,4 +195,22 @@ test('a mistyped --guard or --budget is refused, never silently dropped (no fail
     assert.notEqual(r.status, 0, `"${bad.join(' ')}" should be refused, not accepted`);
     assert.equal(fs.existsSync(path.join(home, 'runs')) ? fs.readdirSync(path.join(home, 'runs')).length : 0, 0, `"${bad.join(' ')}" must not have created a job`);
   }
+});
+
+test('the CLI steers a managed job: "revive" clears a stop, "answer" resolves an open request', () => {
+  const home = homeWith({ j: { task: 'ship it', project: '/tmp/proj', steps: [{ role: 'builder', worker: 'w', ok: true, handover: 'done' }] } });
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: '/bin/sh', minutes: 1, run: { builder: ['-c', 'echo x', '{task}'], reviewer: ['-c', 'echo x', '{task}'] } }] }));
+  const h = acquire('j'); setManage(h, { goal: 'ship it', mode: 'solo' }); // hold the lock so the CLI's follow-up drive() no-ops (returns {owned}); the steering effect still lands first
+  const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
+  const env = { ...process.env, DISPATCHER_HOME: home };
+  // revive clears a kill-switch/stop
+  killJob('j');
+  assert.equal(control('j').stop, true, 'killJob set the stop');
+  spawnSync(process.execPath, [cli, 'revive', 'j'], { env, encoding: 'utf8' });
+  assert.notEqual(control('j').stop, true, 'the CLI revive cleared the stop');
+  // answer resolves an open permission request
+  raise('j', { kind: 'permission', step: 'build', text: 'may I write files?', classes: ['write'] });
+  assert.equal(requests('j').length, 1, 'a permission is open');
+  spawnSync(process.execPath, [cli, 'answer', 'j', 'grant'], { env, encoding: 'utf8' });
+  assert.equal(requests('j').length, 0, 'the CLI answer resolved it');
 });
