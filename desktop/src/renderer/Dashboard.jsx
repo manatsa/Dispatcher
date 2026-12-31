@@ -322,6 +322,7 @@ function NewJob({ onClose }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const [hideDirty, setHideDirty] = useState(false); // the uncommitted-changes warning is dismissible
+  const [editing, setEditing] = useState(false);      // the Workflows editor dialog is open
   // the job form (shown once the project is ready)
   const [wf, setWf] = useState('');
   const [task, setTask] = useState('');
@@ -431,14 +432,19 @@ function NewJob({ onClose }) {
         <>
           <div className="newjob-folder"><code className="folder">{folder}</code><button className="linkish" onClick={pick}>Change</button></div>
           {rdy?.subdir ? <p className="muted">The job runs from the repository root <code>{rdy.root}</code>.</p> : null}
+          {editing ? (
+            <WorkflowEditor folder={folder} onClose={() => setEditing(false)} onChanged={(state) => { if (state) onReady(folder, state); }} />
+          ) : (
+          <>
           {!rdy ? <p className="muted">Checking the project…</p> : (
             <SetupGate
               rdy={rdy} preview={preview} note={note} busy={busy}
-              onInit={makeRepo} onSetup={setUp} onCommit={commitSetup} onRecheck={recheck}
+              onInit={makeRepo} onSetup={setUp} onCommit={commitSetup} onRecheck={recheck} onEdit={rdy.git && !rdy.subdir ? () => setEditing(true) : null}
             />
           )}
           {rdy?.factory === 'ready' && rdy.head && (
             <>
+              <p className="muted wf-link">Need a different workflow? <button className="linkish" onClick={() => setEditing(true)}>Add or edit workflows</button></p>
               {rdy.dirty && !hideDirty && <p className="warn-note">Uncommitted changes other than the setup are left out of the job. If the factory isn't committed yet, the job runs from a snapshot of it — commit the setup on your branch before you merge the job back.<button className="note-x" title="Dismiss" onClick={() => setHideDirty(true)}>✕</button></p>}
               <div className="mode-tabs" role="tablist">
                 <button role="tab" className={mode === 'simple' ? 'tab on' : 'tab'} aria-selected={mode === 'simple'} onClick={() => setMode('simple')}>Simple</button>
@@ -492,6 +498,8 @@ function NewJob({ onClose }) {
               )}
             </>
           )}
+          </>
+          )}
         </>
       )}
     </div>
@@ -501,7 +509,79 @@ function NewJob({ onClose }) {
 // The readiness guide: whatever stands between a picked folder and a runnable job — not a repo, no
 // factory, a faulty factory, or no commit yet — with the one action that moves it forward. Setup
 // writes files and never commits; the only commit offered is an unborn repo's first one.
-function SetupGate({ rdy, preview, note, busy, onInit, onSetup, onCommit, onRecheck }) {
+// Add a standard workflow to a project's factory, or edit one in place. Its own dialog (the UI keeps
+// forms in dialogs). Adding is create-only through the engine; editing writes over one workflow page
+// after the main process validates it. onChanged carries the fresh readiness back so the gate updates.
+function WorkflowEditor({ folder, onClose, onChanged }) {
+  const [templates, setTemplates] = useState([]);
+  const [list, setList] = useState([]);
+  const [addId, setAddId] = useState('');
+  const [editFile, setEditFile] = useState('');
+  const [text, setText] = useState('');
+  const [prev, setPrev] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const [msg, setMsg] = useState(null);
+
+  const refresh = async () => {
+    const t = await api.workflowTemplates().catch(() => []);
+    const l = await api.workflowList(folder).catch((e) => { setErr(String(e.message ?? e)); return { workflows: [] }; });
+    setTemplates(t); setList(l.workflows);
+    setAddId((cur) => cur || t.find((x) => x.id === 'feature')?.id || t[0]?.id || '');
+  };
+  useEffect(() => { refresh(); }, [folder]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pickEdit = (file) => { setEditFile(file); const w = list.find((x) => x.file === file); setText(w?.text ?? ''); setPrev(w?.text ?? null); setErr(null); setMsg(null); };
+  const doAdd = async () => {
+    setBusy(true); setErr(null); setMsg(null);
+    try { const r = await api.workflowAdd(folder, addId); setMsg(`${r.done.length ? `Added ${r.done.join(', ')}.` : 'Those pages were already here.'}${r.runs ? ' A job can run it now.' : ''}`); await refresh(); onChanged?.(r.state); }
+    catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
+  };
+  const doSave = async () => {
+    setBusy(true); setErr(null); setMsg(null);
+    try { const r = await api.workflowSave(folder, editFile, text, prev); setPrev(text); setMsg(r.runs ? 'Saved. A job can run it now.' : 'Saved, but no step is done by a role that edits or reviews, so a job still can’t run it.'); await refresh(); onChanged?.(r.state); }
+    catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className="wf-editor">
+      <div className="newjob-head"><strong>Workflows</strong><button onClick={onClose}>✕</button></div>
+      {err && <p className="error">{err}</p>}
+      {msg && <p className="setup-note">{msg}</p>}
+      <fieldset className="wf-add">
+        <legend>Add a standard workflow</legend>
+        <div className="actions">
+          <select value={addId} onChange={(e) => setAddId(e.target.value)}>
+            {templates.map((t) => <option key={t.id} value={t.id}>{t.name}{t.does ? ` — ${t.does}` : ''}</option>)}
+          </select>
+          <button className="pick" disabled={!addId || busy} onClick={doAdd}>{busy ? 'Adding…' : 'Add'}</button>
+        </div>
+        <p className="muted">Adds <code>{`factory/workflows/${addId || '…'}.md`}</code> (and any role it needs), without replacing a file.</p>
+      </fieldset>
+      <fieldset className="wf-edit">
+        <legend>Edit a workflow</legend>
+        {list.length === 0 ? <p className="muted">No workflow pages here yet. Add one above.</p> : (
+          <>
+            <label>Workflow
+              <select value={editFile} onChange={(e) => pickEdit(e.target.value)}>
+                <option value="">choose…</option>
+                {list.map((w) => <option key={w.file} value={w.file}>{w.file}</option>)}
+              </select>
+            </label>
+            {editFile && (
+              <>
+                <textarea className="wf-text" value={text} spellCheck={false} onChange={(e) => setText(e.target.value)} rows={18} />
+                <button className="pick" disabled={busy || text === prev} onClick={doSave}>{busy ? 'Saving…' : 'Save'}</button>
+              </>
+            )}
+          </>
+        )}
+      </fieldset>
+    </div>
+  );
+}
+
+function SetupGate({ rdy, preview, note, busy, onInit, onSetup, onCommit, onRecheck, onEdit }) {
   const banner = note ? (
     <div className="setup-note">
       <p><strong>{note.committed.length}</strong> file{note.committed.length === 1 ? '' : 's'} committed.{note.excluded.length ? ` ${note.excluded.length} secret-looking file${note.excluded.length === 1 ? '' : 's'} left out: ${note.excluded.join(', ')}.` : ''}</p>
@@ -518,8 +598,18 @@ function SetupGate({ rdy, preview, note, busy, onInit, onSetup, onCommit, onRech
       <button className="pick" disabled={busy} onClick={onInit}>{busy ? 'Starting Git…' : 'Make it a Git repository'}</button>
     </div>
   );
-  if (rdy.factory === 'faulty') return <p className="error">This project's factory has a fault, so no job can run yet: {rdy.detail}</p>;
-  if (rdy.factory === 'no-workflow') return <p className="warn-note">This project's factory has no workflow a job can run. Add one in its <code>factory/workflows</code>, then reopen this.</p>;
+  if (rdy.factory === 'faulty') return (
+    <div className="setup-gate">
+      <p className="error">This project's factory has a fault, so no job can run yet: {rdy.detail}</p>
+      {onEdit && <button className="pick" disabled={busy} onClick={onEdit}>Edit a workflow…</button>}
+    </div>
+  );
+  if (rdy.factory === 'no-workflow') return (
+    <div className="setup-gate">
+      <p>This project's factory has no workflow a job can run. Add one — Dispatcher writes <code>factory/workflows/…</code> and nothing else — then start the job.</p>
+      {onEdit && <button className="pick" disabled={busy} onClick={onEdit}>Add a workflow…</button>}
+    </div>
+  );
   if (rdy.factory === 'none') return (
     <div className="setup-gate">
       <p>This project has no Dispatcher setup yet. Dispatcher adds the missing files — it changes, deletes and commits nothing. Committing is left to you or the agent.</p>

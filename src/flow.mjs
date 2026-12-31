@@ -36,10 +36,11 @@ function fromDisk(root) {
     .filter((f) => { try { return fs.statSync(path.join(root, home, f)).isFile(); } catch { return false; } });
   return { home, factory: readFactory(list, (f) => readInside(root, `${home}/${f}`)) };
 }
-// The factory a job here follows: the one committed at HEAD when there is one, else the one on disk.
-// A job never forces a commit — a working-tree factory is read directly and snapshotted at start.
+// The factory a job here follows: the one on disk (committed or not), else the one committed at HEAD.
+// Disk wins so an added or edited factory takes effect without a commit — baseFor snapshots those same
+// files onto HEAD for the run, so the worktree and this flow always come from the same source.
 function committed(root) {
-  const got = fromRef(root, 'HEAD') ?? fromDisk(root);
+  const got = fromDisk(root) ?? fromRef(root, 'HEAD');
   if (!got) throw new Error('This project has no factory, so there is no workflow to follow. "dispatcher setup" makes one');
   return got;
 }

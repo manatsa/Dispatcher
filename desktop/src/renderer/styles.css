@@ -294,6 +294,17 @@ button:disabled { opacity: 0.5; cursor: default; }
 .note-x:hover { border: 0; color: var(--text); }
 .setup-gate { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 .setup-gate p { margin: 0; font-size: 13px; color: var(--text); }
+.wf-editor { display: flex; flex-direction: column; gap: 12px; }
+.wf-editor fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.wf-editor legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.wf-editor .actions { display: flex; gap: 8px; align-items: stretch; }
+.wf-editor .actions select { flex: 1; }
+.wf-editor label { display: block; font-size: 12px; color: var(--muted); }
+.wf-editor select { display: block; width: 100%; margin-top: 4px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font: inherit; }
+.wf-editor .muted { margin: 0; }
+.wf-text { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.5; resize: vertical; }
+.wf-text:focus { outline: none; border-color: var(--accent); }
+.wf-link { margin: 0; }
 .setup-gate .files, .setup-files .files { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
 .setup-files summary { cursor: pointer; font-size: 13px; color: var(--accent); }
 .setup-note { padding: 8px 12px; border-radius: 8px; background: rgba(43,212,126,.12); border: 1px solid var(--pass); font-size: 13px; }

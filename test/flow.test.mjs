@@ -120,14 +120,17 @@ test('questions are not counted as rounds, a step of several is never skipped, a
   assert.match(whereTo({ flow: gated, steps: [s({ role: 'person', step: 'agree', next: 'write' })] }).stop, /a person decides about first/);
 });
 
-test('the pages count as they were committed, whatever lies in the folder', () => {
+test('a workflow added or edited on disk takes effect, snapshotted onto HEAD', () => {
   const r = rig(WRITE, WRITE);
-  fs.appendFileSync(path.join(r.dir, 'factory/workflows/page.md'), '\nMore.\n');
+  fs.appendFileSync(path.join(r.dir, 'factory/workflows/page.md'), '\nMore.\n'); // edited, not committed
   fs.writeFileSync(path.join(r.dir, 'factory/.DS_Store'), 'x');
-  fs.writeFileSync(path.join(r.dir, 'factory/workflows/new.md'), PAGE);
-  assert.match(r.run('x', '--workflow', 'new').stderr, /No workflow called new\. There are: page/);
+  fs.writeFileSync(path.join(r.dir, 'factory/workflows/new.md'), PAGE);           // added, not committed
+  // The added workflow is visible and runs, snapshotted onto HEAD — the on-disk factory wins, no commit forced.
+  assert.doesNotMatch(r.run('x', '--workflow', 'new').stderr, /No workflow called new|not committed yet/);
+  assert.ok(r.id(), 'a run was created from the on-disk workflow');
+  // The committed one still runs too.
   assert.doesNotMatch(r.run('x', '--workflow', 'page').stderr, /not committed yet|No workflow/);
-  // But when HEAD carries no factory yet, the one on disk is read and snapshotted onto HEAD, so a
+  // And when HEAD carries no factory yet, the one on disk is read and snapshotted onto HEAD, so a
   // job runs before the setup is committed — no "commit it first" wall.
   const none = rig(WRITE, WRITE, { 'factory/factory.json': '{}' });
   fs.writeFileSync(path.join(none.dir, 'factory/factory.json'), '{"dispatcher":1}');

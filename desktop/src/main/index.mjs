@@ -6,7 +6,8 @@ import { spawnSync } from 'node:child_process';
 import pty from 'node-pty';
 import { asFolder } from './lib.mjs';
 import { readPrefs, setPref } from './prefs.mjs';
-import { classify, commit, commitPlan, initRepo, jobFolder } from './readiness.mjs';
+import { classify, commit, commitPlan, initRepo, jobFolder, repoOf } from './readiness.mjs';
+import { addWorkflow, homeOf, listWorkflows, saveWorkflow, templateList } from './workflow.mjs';
 import { takeOver } from './handoff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -370,6 +371,22 @@ app.whenReady().then(() => {
     return m;
   });
   ipcMain.handle('workflows', gated(async (f) => (await engine('flow.mjs')).workflowsOf(f)));
+
+  // Add a standard workflow to a project's factory, or edit one in place, from the New-job dialog.
+  // The engine pieces workflow.mjs needs, resolved once per call: a project root (repo top) and its home.
+  const wfEng = async () => {
+    const { readInside, git } = await engine('read.mjs');
+    const { HOMES, KINDS, isFactory, readFactory } = await engine('factory.mjs');
+    const { flowsOf } = await engine('flow.mjs');
+    const { DEFAULT } = await engine('standard.mjs');
+    const { planWorkflow, put } = await engine('base.mjs');
+    return { readInside, git, HOMES, KINDS, isFactory, readFactory, flowsOf, DEFAULT, planWorkflow, put };
+  };
+  const wfRoot = (f, eng) => { const repo = repoOf(f, eng.git); if (!repo) throw new Error('This folder is not a Git repository yet.'); return repo.root; };
+  ipcMain.handle('workflow-templates', async () => templateList(await wfEng()));
+  ipcMain.handle('workflow-list', gated(async (f) => { const eng = await wfEng(); const root = wfRoot(f, eng); return { home: homeOf(root, eng), workflows: listWorkflows(root, homeOf(root, eng), eng) }; }));
+  ipcMain.handle('workflow-add', gated(async (f, _e, id) => { const eng = await wfEng(); const root = wfRoot(f, eng); const r = addWorkflow(root, homeOf(root, eng), id, runUrl(), eng); return { ...r, state: await ready(f) }; }));
+  ipcMain.handle('workflow-save', gated(async (f, _e, file, text, prev) => { const eng = await wfEng(); const root = wfRoot(f, eng); const r = saveWorkflow(root, homeOf(root, eng), file, text, prev, eng); return { ...r, state: await ready(f) }; }));
   ipcMain.handle('start-managed', gated(async (f, _e, opts) => {
     const { task, workflow, does, goal, budget, guard, capacityOptIn, standins } = opts ?? {};
     if (typeof task !== 'string' || typeof workflow !== 'string' || !does || typeof does !== 'object') throw new Error('task, workflow and does are required');

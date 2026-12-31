@@ -6,7 +6,7 @@ import path from 'node:path';
 import { clean } from './keys.mjs';
 import { git, place, readInside } from './read.mjs';
 import { AGENTS } from './agents.mjs';
-import { HOMES, isFactory, readFactory, roleFile } from './factory.mjs';
+import { HOMES, KINDS, isFactory, readFactory, roleFile } from './factory.mjs';
 import { pagesFor } from './teams.mjs';
 import { DEFAULT, FACTORIES, FACTORY, PAGES } from './standard.mjs';
 
@@ -95,6 +95,25 @@ export function planDepartment(facts, name) {
   const files = [...pages.map((f) => ({ file: `${home}/${f}`, text: text(f), why: does.get(f) ?? 'the department: its name and what it is held to' })),
     ...AGENTS.filter((a) => a.roleFile && facts.agents.includes(a.id)).flatMap((a) => [...own.roles.values()].map((r) => roleFile(a, r, home)))];
   return { files, problem: own.problems[0] };
+}
+
+// The pages that add one standard workflow to a project that already has a factory: the workflow
+// itself, plus any role or extension page its steps name that the project lacks (so adding it doesn't
+// leave the factory faulty). Rendered from the standard templates, so {{run}} never leaks. The caller
+// writes them with the create-only `put`, so an existing page is kept, not replaced.
+export function planWorkflow(dir, home, run, id) {
+  const work = DEFAULT.workTypes.get(id);
+  if (!work) throw new Error(`There is no standard workflow "${id}". There are: ${[...DEFAULT.workTypes.keys()].join(', ')}.`);
+  const list = KINDS.flatMap((k) => { try { return fs.readdirSync(path.join(dir, home, k)).map((f) => `${k}/${f}`); } catch { return []; } })
+    .filter((f) => { try { return fs.statSync(path.join(dir, home, f)).isFile(); } catch { return false; } });
+  const have = readFactory(list, (f) => readInside(dir, `${home}/${f}`));
+  const want = new Set([work.file]);
+  for (const s of work.steps) {
+    for (const r of s.by) if (!have.roles.has(r) && DEFAULT.roles.has(r)) want.add(DEFAULT.roles.get(r).file);
+    for (const x of s.uses ?? []) if (!have.extensions.has(x) && DEFAULT.extensions.has(x)) want.add(DEFAULT.extensions.get(x).file);
+  }
+  const doesOf = (f) => [...DEFAULT.roles.values(), ...DEFAULT.workTypes.values(), ...DEFAULT.extensions.values()].find((x) => x.file === f)?.does ?? 'part of the workflow';
+  return [...want].map((f) => ({ file: `${home}/${f}`, text: template(f, { run }), why: doesOf(f) }));
 }
 
 // 'wx' makes a new file or fails: it can't replace one, and it follows no link at the end of the path.
