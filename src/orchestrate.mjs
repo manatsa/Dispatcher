@@ -490,7 +490,7 @@ export function unenforceableDeny(top, does, guard) {
   return guard.deny.filter((c) => chosen.some((w) => !(w.enforce ?? []).includes(c)));
 }
 
-export function startManaged(top, task, { workflow, does, goal, budget, cap = 4, guard = null, capacityOptIn = false, standins = [] }) {
+export function startManaged(top, task, { workflow, does, goal, name, budget, cap = 4, guard = null, capacityOptIn = false, standins = [] }) {
   const flow = flowOf(top, workflow);
   // A step with two or more reviewers runs them in one process group; without a group-kill (Windows)
   // the kill switch could not stop them, so refuse such a workflow there at creation, not mid-run.
@@ -499,7 +499,7 @@ export function startManaged(top, task, { workflow, does, goal, budget, cap = 4,
   // never take a step. Refuse to create it, rather than create a job that is stuck from birth.
   const gaps = unenforceableDeny(top, does, guard);
   if (gaps.length) throw new Error(`No assigned worker can be kept from: ${gaps.join(', ')}. A "never allow" guardrail needs an enforcement adapter, which these agents do not have yet — use "ask me first" instead, or pick a worker that can be sandboxed.`);
-  const job = start(top, task, { flow, does });
+  const job = start(top, task, { flow, does, name: typeof name === 'string' && name.trim() ? name.trim().slice(0, 200) : undefined });
   const h = acquire(job.id);
   const mode = new Set(Object.values(does ?? {}).filter(Boolean)).size >= 2 ? 'group' : 'workflow'; // 2+ agents sharing one worktree is a group; they take turns, which the single owner already serialises
   try { setManage(h, { goal: goal || task, budget: withBudget(budget), guard, caps: { cap }, mode, capacityOptIn: !!capacityOptIn, standins: [...new Set((standins ?? []).filter(Boolean))], createdBy: 'desktop' }); } finally { release(h); }

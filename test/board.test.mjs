@@ -42,6 +42,16 @@ test('the board lists one card per task and isolates a broken one', () => {
   assert.ok(bad.attention, 'a broken card asks for attention');
 });
 
+test('a job name is the card title, falling back to the task', () => {
+  homeWith({
+    '100000-nm': { taskJson: JSON.stringify({ id: '100000-nm', task: 'build the thing', name: 'Nightly cache', project: '/tmp/p', base: 'abc', branch: 'dispatcher-100000-nm' }) },
+    '100000-no': { task: 'build the thing' },
+  });
+  const list = cards();
+  assert.equal(list.find((c) => c.id === '100000-nm').title, 'Nightly cache');
+  assert.equal(list.find((c) => c.id === '100000-no').title, 'build the thing');
+});
+
 test('an unreadable home is an empty board, not a throw', () => {
   process.env.DISPATCHER_HOME = path.join(os.tmpdir(), 'board-does-not-exist-xyz');
   assert.deepEqual(cards(), []);

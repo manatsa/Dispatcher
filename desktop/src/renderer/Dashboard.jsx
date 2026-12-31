@@ -325,6 +325,7 @@ function NewJob({ onClose }) {
   const [editing, setEditing] = useState(false);      // the Workflows editor dialog is open
   // the job form (shown once the project is ready)
   const [wf, setWf] = useState('');
+  const [name, setName] = useState('');
   const [task, setTask] = useState('');
   const [goal, setGoal] = useState('');
   const [does, setDoes] = useState({});
@@ -340,7 +341,19 @@ function NewJob({ onClose }) {
   const [reviewers, setReviewers] = useState([]);
 
   const loadId = useRef(0); // ignores a readiness result for a folder that is no longer selected
-  const onReady = async (f, r, my) => { if (my !== undefined && my !== loadId.current) return; setRdy(r); if (r.factory === 'ready') { const sw = await api.seatable(f).catch(() => []); if (my !== undefined && my !== loadId.current) return; setSeats(sw); setWf(r.workflows[0]?.id ?? ''); } };
+  const onReady = async (f, r, my) => {
+    if (my !== undefined && my !== loadId.current) return;
+    setRdy(r);
+    if (r.factory === 'ready') {
+      const sw = await api.seatable(f).catch(() => []);
+      if (my !== undefined && my !== loadId.current) return;
+      setSeats(sw);
+      setWf(r.workflows[0]?.id ?? '');
+      // Pre-fill the workers so a job can start on defaults: the first seat builds, the second reviews.
+      setBuilder((b) => b || sw[0]?.name || '');
+      setReviewers((rv) => (rv.length ? rv : sw[1] ? [sw[1].name] : []));
+    }
+  };
   const needsSetup = (r) => r && r.git && !r.subdir && r.factory === 'none';
 
   const load = async (f) => {
@@ -353,7 +366,7 @@ function NewJob({ onClose }) {
       if (needsSetup(r)) { const p = await api.setupPlan(f).catch(() => null); if (my === loadId.current) setPreview(p); }
     } catch (e) { if (my === loadId.current) setErr(String(e.message ?? e)); }
   };
-  const pick = async () => { const f = await api.pickFolder(); if (!f) return; setFolder(f); setRdy(null); setDoes({}); setStandins([]); setWf(''); setSeats([]); setBuilder(''); setReviewers([]); setSteps(''); setMins(''); setHideDirty(false); load(f); };
+  const pick = async () => { const f = await api.pickFolder(); if (!f) return; setFolder(f); setRdy(null); setDoes({}); setStandins([]); setWf(''); setName(''); setSeats([]); setBuilder(''); setReviewers([]); setSteps(''); setMins(''); setHideDirty(false); load(f); };
 
   const makeRepo = async () => {
     setBusy(true); setErr(null);
@@ -376,7 +389,8 @@ function NewJob({ onClose }) {
   const recheck = () => load(folder);
 
   const roles = rdy?.workflows?.find((f) => f.id === wf)?.roles ?? [];
-  const ready = rdy?.factory === 'ready' && wf && task.trim() && roles.every((r) => does[r.id]);
+  const said = () => task.trim() || name.trim(); // a job needs a name or a task — either stands in for the other
+  const ready = rdy?.factory === 'ready' && wf && said() && roles.every((r) => does[r.id]);
 
   // Simple mode maps a builder + N reviewers onto a workflow with exactly one editing role and N
   // reviewing roles: a single-reviewer build workflow for N=1, a crew workflow for N≥2. Only counts
@@ -391,13 +405,13 @@ function NewJob({ onClose }) {
   const wfForReviewers = (n) => { const want = n === 1 ? 'feature' : `crew${n}`; return workflows.find((w) => w.id === want && fits(w, n)) ?? workflows.find((w) => fits(w, n)); };
   const maxReviewers = (rdy?.windows ? [1] : [1, 2, 3]).filter((n) => wfForReviewers(n)).pop() ?? 0;
   const simpleWf = wfForReviewers(reviewers.length);
-  const simpleReady = rdy?.factory === 'ready' && builder && reviewers.length >= 1 && !!simpleWf && task.trim();
+  const simpleReady = rdy?.factory === 'ready' && builder && reviewers.length >= 1 && !!simpleWf && said();
 
   const common = () => {
     const budget = { ...(Number(steps) > 0 ? { steps: Number(steps) } : {}), ...(Number(mins) > 0 ? { minutes: Number(mins) } : {}) };
     const classes = (s) => s.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean);
     const guard = deny.trim() || ask.trim() ? { deny: classes(deny), ask: classes(ask) } : null;
-    return { task: task.trim(), goal: goal.trim(), budget, guard, capacityOptIn: optIn };
+    return { task: task.trim() || name.trim(), name: name.trim() || undefined, goal: goal.trim(), budget, guard, capacityOptIn: optIn };
   };
   const launch = async (opts) => { setErr(null); setBusy(true); try { await api.startManaged(folder, opts); onClose(); } catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); } };
   const start = () => launch({ ...common(), workflow: wf, does, standins });
@@ -412,6 +426,7 @@ function NewJob({ onClose }) {
 
   const commonFields = (
     <>
+      <label>Name <span className="muted">(optional — shown on the job card)</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Defaults to the task" /></label>
       <label>Task<input value={task} onChange={(e) => setTask(e.target.value)} placeholder="What should it build?" /></label>
       <label>Goal <span className="muted">(when is it done)</span><input value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="Optional — defaults to the task" /></label>
       <label>Step budget <span className="muted">(blank = 40)</span><input value={steps} onChange={(e) => setSteps(e.target.value.replace(/\D/g, ''))} placeholder="40" /></label>
@@ -471,7 +486,7 @@ function NewJob({ onClose }) {
                   {commonFields}
                   {reviewers.length > 0 && !simpleWf && <p className="muted">This factory has no workflow for {reviewers.length} reviewer{reviewers.length === 1 ? '' : 's'}. Pick a different number, or use Advanced.</p>}
                   {simpleWf && <p className="muted">Runs the “{simpleWf.name}” workflow. Each reviewer uses a step of the budget.</p>}
-                  <button className="pick" disabled={!simpleReady || busy} onClick={startSimple}>{busy ? 'Starting…' : 'Start it driving'}</button>
+                  <button className="pick" disabled={!simpleReady || busy} onClick={startSimple}>{busy ? 'Starting…' : 'Start'}</button>
                 </>
               ) : (
                 <>
@@ -493,7 +508,7 @@ function NewJob({ onClose }) {
                       ))}
                     </fieldset>
                   )}
-                  <button className="pick" disabled={!ready || busy} onClick={start}>{busy ? 'Starting…' : 'Start it driving'}</button>
+                  <button className="pick" disabled={!ready || busy} onClick={start}>{busy ? 'Starting…' : 'Start'}</button>
                 </>
               )}
             </>

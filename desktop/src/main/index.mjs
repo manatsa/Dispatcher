@@ -388,12 +388,12 @@ app.whenReady().then(() => {
   ipcMain.handle('workflow-add', gated(async (f, _e, id) => { const eng = await wfEng(); const root = wfRoot(f, eng); const r = addWorkflow(root, homeOf(root, eng), id, runUrl(), eng); return { ...r, state: await ready(f) }; }));
   ipcMain.handle('workflow-save', gated(async (f, _e, file, text, prev) => { const eng = await wfEng(); const root = wfRoot(f, eng); const r = saveWorkflow(root, homeOf(root, eng), file, text, prev, eng); return { ...r, state: await ready(f) }; }));
   ipcMain.handle('start-managed', gated(async (f, _e, opts) => {
-    const { task, workflow, does, goal, budget, guard, capacityOptIn, standins } = opts ?? {};
+    const { task, workflow, does, goal, name, budget, guard, capacityOptIn, standins } = opts ?? {};
     if (typeof task !== 'string' || typeof workflow !== 'string' || !does || typeof does !== 'object') throw new Error('task, workflow and does are required');
     const classes = (v) => { const a = Array.isArray(v) ? v : []; if (a.length > 12 || a.some((c) => typeof c !== 'string' || !/^[a-z][a-z-]{0,20}$/.test(c))) throw new Error('a guardrail class must be 1–21 lowercase letters or hyphens'); return a; };
     const guardrails = guard && typeof guard === 'object' ? { deny: classes(guard.deny), ask: classes(guard.ask) } : null;
     const stand = (Array.isArray(standins) ? standins : []).filter((n) => typeof n === 'string').slice(0, 24);
-    const r = (await orch()).startManaged(f, task.slice(0, 4000), { workflow, does, goal: typeof goal === 'string' ? goal : undefined, budget: budget && typeof budget === 'object' ? budget : {}, guard: guardrails, capacityOptIn: !!capacityOptIn, standins: stand });
+    const r = (await orch()).startManaged(f, task.slice(0, 4000), { workflow, does, goal: typeof goal === 'string' ? goal : undefined, name: typeof name === 'string' ? name : undefined, budget: budget && typeof budget === 'object' ? budget : {}, guard: guardrails, capacityOptIn: !!capacityOptIn, standins: stand });
     driveTick();
     return r;
   }));

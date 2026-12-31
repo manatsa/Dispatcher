@@ -75,7 +75,7 @@ function card(t) {
     id: o.id,
     project: path.basename(t.project || '') || '(project)',
     projectPath: t.project || '',
-    title: h(o.task).split('\n')[0].slice(0, 200),
+    title: h(t.name || o.task).split('\n')[0].slice(0, 200),
     state,
     label,
     color,
