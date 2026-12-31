@@ -182,3 +182,17 @@ test('the CLI "run --mode group" refuses a workflow that assigns fewer than two 
   assert.notEqual(r.status, 0, 'group with one agent is refused');
   assert.match(r.stderr + r.stdout, /two or more agents/);
 });
+
+test('a mistyped --guard or --budget is refused, never silently dropped (no fail-open)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mng-home3-'));
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: '/bin/sh', minutes: 1, run: { builder: ['-c', 'echo x', '{task}'], reviewer: ['-c', 'echo x', '{task}'] } }] }));
+  const proj = stubProject();
+  const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
+  const env = { ...process.env, DISPATCHER_HOME: home };
+  const call = (extra) => spawnSync(process.execPath, [cli, 'run', '--workflow', 'page', '--goal', 'g', '--with', 'w', ...extra], { cwd: proj, env, encoding: 'utf8' });
+  for (const bad of [['--guard', 'deny:push'], ['--guard', 'push'], ['--budget', 'step=5'], ['--budget', 'steps=nope']]) {
+    const r = call(bad);
+    assert.notEqual(r.status, 0, `"${bad.join(' ')}" should be refused, not accepted`);
+    assert.equal(fs.existsSync(path.join(home, 'runs')) ? fs.readdirSync(path.join(home, 'runs')).length : 0, 0, `"${bad.join(' ')}" must not have created a job`);
+  }
+});

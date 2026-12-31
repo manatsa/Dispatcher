@@ -6,6 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { home, alive, lives, load, workers, start, stopRun } from './run.mjs';
+import { withPresets } from './who.mjs';
 import { follow, flowOf } from './flow.mjs';
 import { AGENTS } from './agents.mjs';
 import { accounts, worst, FULL, askAccount } from './accounts.mjs';
@@ -365,7 +366,7 @@ export function capacityBlock(id, worker) {
 
 // A worker for a role, from the team the job was started with. Throws if that worker is not installed here.
 export function pickerFor(job) {
-  const all = workers(AGENTS, job.work);
+  const all = withPresets(workers(AGENTS, job.work)); // a preset name passes the start-time check, so the driver must resolve it too
   const does = job.does ?? {};
   return (role) => {
     const name = does[role];

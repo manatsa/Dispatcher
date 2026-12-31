@@ -295,10 +295,15 @@ app.on('before-quit', (e) => {
   const o = mod.get('orchestrate.mjs'); // already loaded if any managed worker ever started
   if (!o || mayQuit) return;
   if (quitting) { e.preventDefault(); return; } // a second Cmd+Q DURING the hold must not quit early — keep holding so the escalation timer lives
-  let live = 0; try { o.stopWorkers(); live = o.survivors().length; } catch { return; }
-  if (!live) return;
+  // Only stop workers THIS app owns. A terminal `dispatcher run --goal` shares the home but holds its
+  // own owner lock, and its wall-clock cap lives in that still-running process — so leave its jobs alone.
+  const mineNow = () => { try { return o.survivors().filter((id) => o.ownerOf(id)?.pid === process.pid); } catch { return []; } };
+  const stop = (ids) => { for (const id of ids) { try { o.stopWorkers(id); } catch { /* keep stopping the rest */ } } };
+  const ids = mineNow();
+  stop(ids);
+  if (!ids.length) return;
   e.preventDefault(); quitting = true;
   const deadline = Date.now() + 4000;
-  const t = setInterval(() => { let n = 1; try { o.stopWorkers(); n = o.survivors().length; } catch { n = 0; } if (n === 0 || Date.now() > deadline) { clearInterval(t); mayQuit = true; app.quit(); } }, 300);
+  const t = setInterval(() => { const live = mineNow(); stop(live); if (live.length === 0 || Date.now() > deadline) { clearInterval(t); mayQuit = true; app.quit(); } }, 300);
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

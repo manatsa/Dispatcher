@@ -229,6 +229,7 @@ async function runTask(argv) {
   if (!['builder', 'reviewer'].includes(role)) return fail('--as takes builder or reviewer');
   const managed = goal !== undefined || mode !== undefined || budgetArg !== undefined || guardArg !== undefined;
   if (managed && (name === undefined || id !== undefined)) return fail('--goal starts a self-driving job and needs --workflow <name> (not --on): the job drives the whole page toward the goal');
+  if (managed && !(argv[0]?.trim() || goal?.trim())) return fail('a self-driving job needs a --goal or a task to work toward');
   if (mode !== undefined && !['solo', 'group'].includes(mode)) return fail('--mode takes solo or group');
   if (argv.length > 1) return fail('Put the task in quotes, as one text');
   if (argv.length && !argv[0].trim()) return fail('The task is empty');
@@ -289,8 +290,8 @@ async function runTask(argv) {
         console.error(lines(`Job ${job.id}${agents.size >= 2 ? ' (group)' : ''}, goal: ${goal || taskText}\nFolder: ${job.work}`));
         await drive(job.id, { tell: ({ worker: w, role: by, done }) => console.error(done ? `  ${done.ok ? 'done' : done.why}${done.next ? `, next: ${done.next}` : ''}` : `${by ?? 'step'}: ${w?.name ?? ''}`) });
         const card = cards().find((x) => x.id === job.id);
-        if (card?.attention) process.exitCode = 1;
-        return console.log(lines(`${card ? `${unescape(card.label)}${card.update ? `: ${unescape(card.update).replace(/\s+/g, ' ').slice(0, 240)}` : ''}` : 'started'}\nFollow it: ${COMMAND} board. The work is in ${job.work}. Nothing was pushed, merged or put live by Dispatcher.`));
+        if (['failed', 'broken'].includes(card?.state)) process.exitCode = 1; // parking at a person-gate or a hold is success, not failure — only a real failure is a non-zero exit
+        return console.log(lines(`${card ? `${card.label}${card.update ? `: ${card.update.replace(/\s+/g, ' ').slice(0, 240)}` : ''}` : 'started'}\nFollow it: ${COMMAND} board. The work is in ${job.work}. Nothing was pushed, merged or put live by Dispatcher.`));
       }
       task ??= start('.', argv[0], { flow, does });
       if (task.left) console.error('Your changes that are not committed are not part of this task.');
@@ -381,24 +382,40 @@ async function openAll(argv, view) {
 const COLOURS = { green: 32, red: 31, yellow: 33, violet: 35, dim: 90 };
 const paint = (s, colour) => (process.stdout.isTTY && !process.env.NO_COLOR ? `\x1b[${COLOURS[colour]}m${s}\x1b[0m` : s);
 
-// --budget "steps=20,minutes=10" → { steps: 20, minutes: 10 } (only positive finite values kept).
+// --budget "steps=20,minutes=10" → { steps: 20, minutes: 10 }. A malformed part throws, rather than
+// being silently dropped: a safety control you meant to set must not fail open to the default.
 function parseBudget(str) {
   const out = {};
-  for (const part of (str ?? '').split(/[,;]/)) { const [k, v] = part.split('='); const key = k?.trim(); if (['steps', 'minutes'].includes(key)) { const n = Number(v); if (Number.isFinite(n) && n > 0) out[key] = n; } }
+  for (const part of (str ?? '').split(/[,;]/)) {
+    if (!part.trim()) continue;
+    const [k, v] = part.split('='); const key = k?.trim();
+    if (!['steps', 'minutes'].includes(key) || v === undefined) throw new Error(`--budget takes steps= and minutes=, not "${part.trim()}"`);
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0) throw new Error(`--budget ${key} needs a positive number`);
+    out[key] = n;
+  }
   return out;
 }
-// --guard "deny=push;ask=spend,network" → { deny: ['push'], ask: ['spend','network'] }, or null.
+// --guard "deny=push;ask=spend,network" → { deny: ['push'], ask: ['spend','network'] }, or null when
+// absent. A malformed part throws: a "deny=push" that silently became no guardrail is a fail-open.
 function parseGuard(str) {
   if (str === undefined) return null;
   const out = { deny: [], ask: [] };
   const ok = (c) => /^[a-z][a-z-]{0,20}$/.test(c);
-  for (const part of str.split(';')) { const [k, v] = part.split('='); const key = k?.trim(); if (['deny', 'ask'].includes(key) && v) { const cs = v.split(',').map((s) => s.trim()).filter(Boolean); if (cs.some((c) => !ok(c))) throw new Error('a guardrail class is 1–21 lowercase letters or hyphens'); out[key] = cs; } }
+  for (const part of str.split(';')) {
+    if (!part.trim()) continue;
+    const [k, v] = part.split('='); const key = k?.trim();
+    if (!['deny', 'ask'].includes(key) || !v) throw new Error(`--guard takes deny= and ask=, as in "deny=push;ask=spend", not "${part.trim()}"`);
+    const cs = v.split(',').map((s) => s.trim()).filter(Boolean);
+    if (cs.some((c) => !ok(c))) throw new Error('a guardrail class is 1–21 lowercase letters or hyphens');
+    out[key] = cs;
+  }
   return out.deny.length || out.ask.length ? out : null;
 }
 
 // The same job cards the desktop dashboard shows, listed for the terminal. Read-only: it drives
-// nothing. Managed jobs only — ad-hoc `run` sessions are not tracked jobs.
-const unescape = (s) => String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'); // &amp; last, else &amp;lt; would decode twice
+// nothing. Managed jobs only — ad-hoc `run` sessions are not tracked jobs. Card text is already clean
+// (not HTML-escaped), so it prints as is.
 async function showBoard(argv) {
   if (argv.some((a) => a !== '--json')) return fail('board takes only --json');
   const jobs = cards().filter((c) => c.managed);
@@ -408,8 +425,8 @@ async function showBoard(argv) {
     const dot = c.attention ? `${paint('●', 'yellow')} ` : '  ';
     const who = c.agents?.length ? paint(`  ${c.group ? '⛓ ' : ''}${c.agents.join(', ')}`, 'dim') : '';
     const colour = c.color === 'red' ? 'red' : c.color === 'green' || c.color === 'teal' ? 'green' : 'violet';
-    console.log(`${dot}${paint(unescape(c.label), colour)}  ${unescape(c.title)}${who}`);
-    if (c.update) console.log(`    ${paint(unescape(c.update).replace(/\s+/g, ' ').slice(0, 120), 'dim')}`);
+    console.log(`${dot}${paint(c.label, colour)}  ${c.title}${who}`);
+    if (c.update) console.log(`    ${paint(c.update.replace(/\s+/g, ' ').slice(0, 120), 'dim')}`);
   }
 }
 
