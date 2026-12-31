@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf, claimHeadroom, capacityBlock, adopt, ownerOf } from '../src/orchestrate.mjs';
 import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
-import { load } from '../src/run.mjs';
+import { load, crew, workers } from '../src/run.mjs';
+import { AGENTS } from '../src/agents.mjs';
 import { project } from './helpers.mjs';
 
 // A workflow a team with no code can run: lead decides, a writer writes, an editor reviews, lead publishes.
@@ -59,6 +60,33 @@ test('the CLI "answer --next end" signs off a person-gate and the job ends, exit
   assert.ok(['end', 'done'].includes(card.state), `the job should have finished after the sign-off, was ${card.state}`);
   assert.equal(ownerOf(id), null, 'the CLI released the owner lock after answering');
 });
+
+// The kill-switch gate for concurrent reviewers: a step done by two reviewers must stay as stoppable
+// as one. Two reviewers trap SIGTERM and record their own pids; killJob, the latch and the quit sweep
+// must each leave zero of them alive.
+const alivePid = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+for (const [how, stop] of [['killJob', (id, o) => o.killJob(id)], ['the latch', (id, o) => o.latch()], ['the quit sweep', (id, o) => o.stopWorkers(id)]]) {
+  test(`two concurrent reviewers all die under ${how}`, async () => {
+    const o = await import('../src/orchestrate.mjs');
+    const TRAP = `process.on('SIGTERM',()=>{});process.on('SIGINT',()=>{});fs.writeFileSync(process.env.PIDDIR+'/pid-'+told,String(process.pid));setInterval(()=>{},1e9)`;
+    const { dir, home } = rig(WRITE, TRAP);
+    const piddir = fs.mkdtempSync(path.join(os.tmpdir(), 'pid-')); process.env.PIDDIR = piddir;
+    const { id } = startManaged(dir, 'a reviewed page', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+    const run = load(id);
+    const w = workers(AGENTS, dir).find((x) => x.name === 'w');
+    const team = [{ worker: w, role: 'editor', text: 'A' }, { worker: w, role: 'editor', text: 'B' }];
+    const h = o.acquire(id); // crew runs under the job's owner, as drive() does
+    const running = crew(run, team, { more: { step: 'read', reads: true }, owner: h.gen }); // not awaited: it resolves only once the reviewers exit
+    const ok = await until(() => fs.existsSync(path.join(piddir, 'pid-A')) && fs.existsSync(path.join(piddir, 'pid-B')), 6000);
+    assert.ok(ok, 'both reviewers started and recorded their pids');
+    const pids = ['A', 'B'].map((t) => Number(fs.readFileSync(path.join(piddir, `pid-${t}`), 'utf8')));
+    assert.ok(pids.every(alivePid), 'both reviewers are alive before the stop');
+    stop(id, o);
+    await running; // the leader (and its reviewers) must now be reaped
+    const gone = await until(() => pids.every((p) => !alivePid(p)), 6000);
+    assert.ok(gone, `${how} left a reviewer alive: ${pids.filter(alivePid).join(', ')}`);
+  });
+}
 
 test('a failed step leaves a card the driver skips, so it is not re-run', async () => {
   const { dir } = rig("console.error('boom');process.exit(1)", REVIEW);

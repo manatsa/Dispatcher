@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { answerOf, canRead } from './events.mjs';
 import { clean, cleanLines as lines, cleanClip } from './keys.mjs';
 import { git, program } from './read.mjs';
@@ -303,12 +304,15 @@ export function prompt(run, role) {
 }
 
 // Runs one program to its end or its time, and stops what it started too. A signal to us is passed on, so the step still gets its record.
-function finish(file, args, options, ms, started) {
+function finish(file, args, options, ms, started, input) {
   return new Promise((resolve) => {
     const group = process.platform !== 'win32';
     let child;
     try { child = spawn(file, args, { ...options, detached: group }); } catch (error) { resolve({ error, why: '' }); return; }
     if (child.pid) started(child.pid);
+    // A fan-out leader is handed its spec on stdin, after its pid exists, so no reviewer can be born
+    // before `<n>.pid` does. A killed leader closes the pipe, so swallow the EPIPE.
+    if (input !== undefined && child.stdin) { child.stdin.on('error', () => {}); try { child.stdin.end(input); } catch { /* already gone */ } }
     const kill = (signal) => { try { if (group) process.kill(-child.pid, signal); else child.kill(signal); } catch { /* gone */ } };
     let why = '';
     let hard;
@@ -321,6 +325,64 @@ function finish(file, args, options, ms, started) {
     child.on('error', (error) => over({ error }));
     child.on('exit', (code, signal) => over({ code, signal }));
   });
+}
+
+const CREW = fileURLToPath(new URL('./crew.mjs', import.meta.url));
+// One workflow step done by TWO OR MORE reading reviewers at once. A single detached leader
+// (src/crew.mjs) starts every reviewer in its own process group and is the step's one `<n>.pid`, so
+// the existing group-kill, runnersOf, stopWorkers and survivors reach every reviewer unchanged. Each
+// reviewer writes to its own `<n>.<k>.md`/`<n>.<k>.log`; run.mjs opens every fd and hands the leader
+// its spec on stdin, never to disk, so no key is written out. The verdicts are joined: a stop or a
+// failure first, then a question, then the routes (the earliest step a reviewer picks wins, `end` last).
+export async function crew(run, team, { more, judge, owner, cap } = {}) {
+  const busy = run.steps.find((s) => s.running);
+  if (busy) stop(`${busy.worker} is still at work on this task, as process ${Math.abs(busy.pid)}. Wait for it, or stop that process`);
+  if (fs.existsSync(path.join(run.at, 'manage.json'))) {
+    const lock = json(path.join(run.at, 'owner.lock'));
+    if (!(lock && lock.pid === process.pid && lock.gen === owner && alive(lock.pid))) stop('This job drives itself under an owner. Steer it from the dashboard, not with "run --on".');
+  }
+  const n = (run.steps.at(-1)?.n ?? 0) + 1;
+  const at = (end) => path.join(run.at, `${n}.${end}`);
+  const began = Date.now();
+  const crewList = team.map((t) => ({ worker: t.worker.name, role: t.role, agent: t.worker.agent }));
+  // No `session`: a joined step can't be resumed with `talk`.
+  put(at('start'), JSON.stringify({ worker: crewList.map((c) => c.worker).join(', '), role: team[0].role, crew: crewList, ...more, pid: process.pid, up: os.uptime(), own: BORN, began: new Date(began).toISOString() }));
+  const before = state(run.work, at('before'));
+  const fds = [];
+  const reviewers = team.map((t, k) => {
+    const o = fs.openSync(at(`${k}.md`), 'wx', 0o600); const outFd = 3 + fds.push(o) - 1;
+    const e = fs.openSync(at(`${k}.log`), 'wx', 0o600); const logFd = 3 + fds.push(e) - 1;
+    return { file: installed(t.worker, [run.work, run.project]), args: t.worker.run.reviewer.map((a) => (a === '{task}' ? t.text : a)), cwd: run.work, env: pushless({ ...apart(process.env), ...t.worker.env }, run.work), outFd, logFd };
+  });
+  const doneFd = 3 + fds.push(fs.openSync(at('done'), 'wx', 0o600)) - 1;
+  const minutes = Math.min(Math.max(...team.map((t) => t.worker.minutes)), cap ?? Infinity);
+  // The leader runs as plain Node even inside Electron; each reviewer carries its own env in the spec.
+  const r = await finish(process.execPath, [CREW], { cwd: run.work, env: { ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'ignore', 'ignore', ...fds] }, minutes * 60000, (pid) => put(at('pid'), String(pid)), JSON.stringify({ doneFd, reviewers }));
+  for (const fd of fds) { try { fs.closeSync(fd); } catch { /* the leader may have closed it */ } }
+  const after = state(run.work, at('after'));
+  const same = before !== null && before === after;
+  const codes = {};
+  for (const ln of (fs.existsSync(at('done')) ? fs.readFileSync(at('done'), 'utf8') : '').split('\n').filter(Boolean)) { try { const d = JSON.parse(ln); codes[d.k] = d; } catch { /* a torn line is a missing reviewer */ } }
+  const share = Math.max(1000, Math.floor(12000 / team.length));
+  const parts = team.map((t, k) => {
+    const md = cleanClip(fs.existsSync(at(`${k}.md`)) ? fs.readFileSync(at(`${k}.md`), 'utf8') : '', share);
+    const code = codes[k];
+    const bad = !code ? 'did not finish' : code.error ? line(code.error) : (code.code ?? code.signal) !== 0 ? `ended with code ${code.code ?? code.signal}` : !md ? 'said nothing at the end' : '';
+    const j = bad ? {} : (judge?.(md, { changed: !same }) ?? {});
+    const why = bad || j.why || '';
+    return { worker: t.worker.name, role: t.role, agent: t.worker.agent, handover: md, ...(j.next ? { next: j.next } : {}), ...(j.ask ? { ask: j.ask } : {}), ok: !why, why };
+  });
+  const stopped = r.why === 'you' || fs.existsSync(at('stop'));
+  const order = run.flow.steps.map((s) => s.id).concat('end');
+  const failed = parts.find((p) => !p.ok);
+  const asked = parts.find((p) => p.ask);
+  const routed = parts.filter((p) => p.next).map((p) => p.next).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const why = r.why === 'time' ? `stopped after ${minutes} minutes` : r.why === 'you' ? 'was stopped by you' : stopped ? 'was stopped' : !same ? (before && after ? 'a reviewer changed files, so this review does not count' : 'Git could not compare the files, so this review does not count') : failed ? `${failed.worker}: ${failed.why}` : !parts.some((p) => p.ask || p.next) ? 'no reviewer said where the work goes next' : '';
+  const ask = !why && asked ? asked.ask : undefined;
+  const next = !why && !ask && routed.length ? routed[0] : undefined;
+  const done = { n, worker: crewList.map((c) => c.worker).join(', '), role: team[0].role, crew: parts.map(({ handover, ...p }) => p), ...more, ok: !why, why, ...(stopped ? { stopped: true } : {}), ...(ask ? { ask } : {}), ...(next ? { next } : {}), changed: !same, seconds: Math.round((Date.now() - began) / 1000), began: new Date(began).toISOString(), handover: parts.map((p) => `[${p.worker}] ${p.handover}`).join('\n\n---\n\n') };
+  put(at('json'), JSON.stringify(done, null, 2));
+  return { ...done, log: at('0.log') };
 }
 
 /** A step no worker did: what the person said or did themselves. */
