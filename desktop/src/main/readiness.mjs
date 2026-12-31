@@ -51,7 +51,10 @@ export function repoOf(folder, git) {
 }
 
 // Classify a folder. Returns { git, root, subdir, head, dirty, factory, workflows, detail }.
-// factory ∈ 'none' | 'uncommitted' | 'faulty' | 'no-workflow' | 'ready' | null(before a commit exists).
+// factory ∈ 'none' | 'faulty' | 'no-workflow' | 'ready' | null(not a git repo).
+// The engine reads a working-tree factory even when it isn't committed, so an uncommitted factory
+// classifies as 'ready': the job snapshots it at start, no commit forced. An unborn repo (head:false)
+// can still be 'ready' here, but a job needs a first commit — the gate drives that off `head`.
 export function classify(folder, { git, flowsOf }) {
   const repo = repoOf(folder, git);
   if (!repo) return { git: false, root: folder, subdir: '', head: false, dirty: false, factory: null, workflows: [] };
@@ -59,13 +62,12 @@ export function classify(folder, { git, flowsOf }) {
   const head = hasHead(git, root);
   const dirty = line(run(git, root, ['status', '--porcelain'])) !== '';
   const base = { git: true, root, subdir, head, dirty };
-  if (!head) return { ...base, factory: null, workflows: [] };
   try {
     const workflows = flowsOf(root);
     return { ...base, factory: workflows.length ? 'ready' : 'no-workflow', workflows };
   } catch (e) {
     const m = String(e?.message ?? e);
-    const factory = /not committed yet/.test(m) ? 'uncommitted' : /no factory/.test(m) ? 'none' : 'faulty';
+    const factory = /no factory/.test(m) ? 'none' : 'faulty';
     return { ...base, factory, workflows: [], detail: m };
   }
 }

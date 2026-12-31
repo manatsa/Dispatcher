@@ -23,13 +23,13 @@ test('a non-git folder classifies as not git', () => {
   assert.equal(repoOf(d, git), null);
 });
 
-test('a git repo with no commit has head false and factory null', () => {
+test('a git repo with no commit and no factory has head false and factory none', () => {
   const d = tmp();
   git(d, ['init', '-b', 'main']);
   const s = classify(d, deps);
   assert.equal(s.git, true);
   assert.equal(s.head, false);
-  assert.equal(s.factory, null);
+  assert.equal(s.factory, 'none');
 });
 
 test('a committed repo with no factory classifies factory: none', () => {
@@ -51,12 +51,26 @@ test('after setup is written and committed, the repo is ready with workflows', (
   assert.equal(s.dirty, false);
 });
 
-test('a written-but-uncommitted factory classifies factory: uncommitted', () => {
+test('a written-but-uncommitted factory classifies ready (no commit forced)', () => {
   const d = tmp();
   initCommit(d);
   setupFactory(d);
   const s = classify(d, deps);
-  assert.equal(s.factory, 'uncommitted');
+  assert.equal(s.factory, 'ready');
+  assert.equal(s.head, true);
+  assert.ok(s.workflows.length > 0);
+  assert.equal(s.dirty, true); // the setup files are there, uncommitted
+});
+
+test('an unborn repo with a factory on disk is ready but head false (needs a first commit)', () => {
+  const d = tmp();
+  git(d, ['init', '-b', 'main']);
+  write(d, 'app.js', 'console.log(1)\n');
+  setupFactory(d);
+  const s = classify(d, deps);
+  assert.equal(s.head, false);
+  assert.equal(s.factory, 'ready');
+  assert.ok(s.workflows.length > 0);
 });
 
 test('uncommitted app changes on a ready repo show dirty', () => {

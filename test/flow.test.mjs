@@ -127,9 +127,13 @@ test('the pages count as they were committed, whatever lies in the folder', () =
   fs.writeFileSync(path.join(r.dir, 'factory/workflows/new.md'), PAGE);
   assert.match(r.run('x', '--workflow', 'new').stderr, /No workflow called new\. There are: page/);
   assert.doesNotMatch(r.run('x', '--workflow', 'page').stderr, /not committed yet|No workflow/);
+  // But when HEAD carries no factory yet, the one on disk is read and snapshotted onto HEAD, so a
+  // job runs before the setup is committed — no "commit it first" wall.
   const none = rig(WRITE, WRITE, { 'factory/factory.json': '{}' });
   fs.writeFileSync(path.join(none.dir, 'factory/factory.json'), '{"dispatcher":1}');
-  assert.match(none.run('x', '--workflow', 'page').stderr, /not committed yet/);
+  const started = none.run('x', '--workflow', 'page');
+  assert.doesNotMatch(started.stderr, /not committed yet|no factory/i);
+  assert.ok(none.id(), 'a run was created from the uncommitted factory');
 });
 
 test('whoever built goes on building, and whoever read goes on reading', () => {

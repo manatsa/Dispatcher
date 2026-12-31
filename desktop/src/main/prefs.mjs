@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 const THEMES = ['green', 'pink', 'dark'];
 const VIEWS = ['list', 'grid'];
-const DEFAULTS = { theme: 'green', view: 'list' };
+const DEFAULTS = { theme: 'green', view: 'list', rail: true };
 
 export function prefsFile(home = process.env.DISPATCHER_HOME || join(os.homedir(), '.dispatcher')) {
   return join(home, 'desktop-prefs.json');
@@ -19,6 +19,7 @@ export function readPrefs(file = prefsFile()) {
     return {
       theme: THEMES.includes(p.theme) ? p.theme : DEFAULTS.theme,
       view: VIEWS.includes(p.view) ? p.view : DEFAULTS.view,
+      rail: typeof p.rail === 'boolean' ? p.rail : DEFAULTS.rail,
     };
   } catch { return { ...DEFAULTS }; }
 }
@@ -26,7 +27,8 @@ export function readPrefs(file = prefsFile()) {
 export function setPref(key, value, file = prefsFile()) {
   if (key === 'theme' && !THEMES.includes(value)) throw new Error('unknown theme');
   else if (key === 'view' && !VIEWS.includes(value)) throw new Error('unknown view');
-  else if (key !== 'theme' && key !== 'view') throw new Error('unknown preference');
+  else if (key === 'rail' && typeof value !== 'boolean') throw new Error('rail must be a boolean');
+  else if (key !== 'theme' && key !== 'view' && key !== 'rail') throw new Error('unknown preference');
   const next = { ...readPrefs(file), [key]: value };
   fs.mkdirSync(join(file, '..'), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(next, null, 2));

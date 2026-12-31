@@ -196,8 +196,10 @@ export default function Dashboard({ onSelect } = {}) {
   const [showNew, setShowNew] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const [view, setView] = useState('list');
-  useEffect(() => { api.prefsGet().then((p) => setView(p.view)).catch(() => {}); }, []);
+  const [rail, setRail] = useState(true);
+  useEffect(() => { api.prefsGet().then((p) => { setView(p.view); setRail(p.rail !== false); }).catch(() => {}); }, []);
   const chooseView = (v) => { setView(v); api.prefsSet('view', v).catch(() => {}); };
+  const toggleRail = () => setRail((r) => { const next = !r; api.prefsSet('rail', next).catch(() => {}); return next; });
   const inFlight = useRef(false);
   const prevAttn = useRef(new Set());
   const [popped, setPopped] = useState(() => new Set());
@@ -231,6 +233,13 @@ export default function Dashboard({ onSelect } = {}) {
     return () => { live = false; clearInterval(h); document.removeEventListener('visibilitychange', vis); };
   }, []);
 
+  // Open a job's drawer (and tell the host which folder to follow), from a card or the sidebar.
+  const selectJob = (job) => {
+    const opening = openId !== job.id;
+    setOpenId((o) => (o === job.id ? null : job.id));
+    if (opening) { onSelect?.(job); requestAnimationFrame(() => host.current?.querySelector(`[data-flip="${job.id}"]`)?.scrollIntoView({ block: 'nearest' })); }
+  };
+
   // Freeze the order while a card's drawer is open, so a poll can't move what you're reading.
   let order = [];
   if (jobs && jobs.length) {
@@ -247,6 +256,7 @@ export default function Dashboard({ onSelect } = {}) {
   return (
     <div className="dash">
       <div className="board-bar">
+        <button className="rail-toggle" aria-pressed={rail} title={rail ? 'Hide job list' : 'Show job list'} onClick={toggleRail}>☰</button>
         <button className="pick" onClick={() => setShowNew(true)}>+ New job</button>
         <span className="bar-spacer" />
         <span className="view-toggle" role="group" aria-label="card layout">
@@ -266,16 +276,37 @@ export default function Dashboard({ onSelect } = {}) {
       {jobs && jobs.length === 0 && (
         <p className="muted empty">No tracked jobs yet. Start one with <b>+ New job</b>, or with <code>dispatcher run --workflow &lt;name&gt;</code> in a project. Open a job to inspect it, or start an agent in its working copy from its Run tab.</p>
       )}
-      <div className={`board ${view}`} ref={host}>
-        {order.map((job) => (
-          <JobCard
-            key={job.id}
-            job={job}
-            open={openId === job.id}
-            balloon={popped.has(job.id)}
-            onToggle={() => { const opening = openId !== job.id; setOpenId((o) => (o === job.id ? null : job.id)); if (opening) onSelect?.(job); }}
-          />
-        ))}
+      <div className={`dash-body ${rail ? '' : 'no-rail'}`}>
+        {jobs && jobs.length > 0 && (
+          <aside className={`rail ${rail ? '' : 'collapsed'}`} aria-label="jobs" aria-hidden={!rail}>
+            <ul className="rail-list">
+              {order.map((job) => (
+                <li key={job.id}>
+                  <button
+                    className={`rail-item ${job.color} ${openId === job.id ? 'on' : ''} ${job.attention ? 'attn' : ''}`}
+                    aria-current={openId === job.id}
+                    title={`${job.project} — ${job.title}`}
+                    onClick={() => selectJob(job)}
+                  >
+                    <span className="dot" />
+                    <span className="rail-text"><span className="rail-project">{job.project}</span><span className="rail-title">{job.title}</span></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
+        <div className={`board ${view}`} ref={host}>
+          {order.map((job) => (
+            <JobCard
+              key={job.id}
+              job={job}
+              open={openId === job.id}
+              balloon={popped.has(job.id)}
+              onToggle={() => selectJob(job)}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -327,18 +358,20 @@ function NewJob({ onClose }) {
     try { const r = await api.setupInit(folder); await onReady(folder, r); if (needsSetup(r)) setPreview(await api.setupPlan(folder).catch(() => null)); }
     catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
   };
-  // Write the missing setup files, then commit the project (app + setup) so the job's checkout has them.
+  // Write the missing setup files. Never commits — a workflow job snapshots the setup off HEAD at
+  // start, so committing is left to the person or the agent (AGENTS.md: setup commits nothing).
   const setUp = async () => {
     setBusy(true); setErr(null);
-    try { await api.setupApply(folder); const r = await api.setupCommit(folder); setNote(r); await onReady(folder, r.state); }
+    try { await api.setupApply(folder); const r = await api.readiness(folder); await onReady(folder, r); }
     catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
   };
-  // Factory files are already written; just commit them.
+  // The one case a commit is still needed: an unborn repo. A job runs from a commit and there is none.
   const commitSetup = async () => {
     setBusy(true); setErr(null);
     try { const r = await api.setupCommit(folder); setNote(r); await onReady(folder, r.state); }
     catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
   };
+  const recheck = () => load(folder);
 
   const roles = rdy?.workflows?.find((f) => f.id === wf)?.roles ?? [];
   const ready = rdy?.factory === 'ready' && wf && task.trim() && roles.every((r) => does[r.id]);
@@ -400,12 +433,12 @@ function NewJob({ onClose }) {
           {!rdy ? <p className="muted">Checking the project…</p> : (
             <SetupGate
               rdy={rdy} preview={preview} note={note} busy={busy}
-              onInit={makeRepo} onSetup={setUp} onCommit={commitSetup}
+              onInit={makeRepo} onSetup={setUp} onCommit={commitSetup} onRecheck={recheck}
             />
           )}
-          {rdy?.factory === 'ready' && (
+          {rdy?.factory === 'ready' && rdy.head && (
             <>
-              {rdy.dirty && <p className="warn-note">This project has uncommitted changes. The job runs from the last commit, so those changes are left out of it.</p>}
+              {rdy.dirty && <p className="warn-note">Uncommitted changes other than the setup are left out of the job. If the factory isn't committed yet, the job runs from a snapshot of it — commit the setup on your branch before you merge the job back.</p>}
               <div className="mode-tabs" role="tablist">
                 <button role="tab" className={mode === 'simple' ? 'tab on' : 'tab'} aria-selected={mode === 'simple'} onClick={() => setMode('simple')}>Simple</button>
                 <button role="tab" className={mode === 'advanced' ? 'tab on' : 'tab'} aria-selected={mode === 'advanced'} onClick={() => setMode('advanced')}>Advanced</button>
@@ -465,8 +498,9 @@ function NewJob({ onClose }) {
 }
 
 // The readiness guide: whatever stands between a picked folder and a runnable job — not a repo, no
-// commit, no factory, an uncommitted or faulty factory — with the one action that moves it forward.
-function SetupGate({ rdy, preview, note, busy, onInit, onSetup, onCommit }) {
+// factory, a faulty factory, or no commit yet — with the one action that moves it forward. Setup
+// writes files and never commits; the only commit offered is an unborn repo's first one.
+function SetupGate({ rdy, preview, note, busy, onInit, onSetup, onCommit, onRecheck }) {
   const banner = note ? (
     <div className="setup-note">
       <p><strong>{note.committed.length}</strong> file{note.committed.length === 1 ? '' : 's'} committed.{note.excluded.length ? ` ${note.excluded.length} secret-looking file${note.excluded.length === 1 ? '' : 's'} left out: ${note.excluded.join(', ')}.` : ''}</p>
@@ -485,21 +519,26 @@ function SetupGate({ rdy, preview, note, busy, onInit, onSetup, onCommit }) {
   );
   if (rdy.factory === 'faulty') return <p className="error">This project's factory has a fault, so no job can run yet: {rdy.detail}</p>;
   if (rdy.factory === 'no-workflow') return <p className="warn-note">This project's factory has no workflow a job can run. Add one in its <code>factory/workflows</code>, then reopen this.</p>;
-  if (rdy.factory === 'uncommitted') return (
-    <div className="setup-gate">
-      <p>The setup files are here but not committed. The agents work in a copy that holds only committed files, so they must be committed first.</p>
-      <button className="pick" disabled={busy} onClick={onCommit}>{busy ? 'Committing…' : 'Commit the setup'}</button>
-    </div>
-  );
   if (rdy.factory === 'none' || rdy.factory === null) return (
     <div className="setup-gate">
-      <p>{rdy.head ? 'This project has no Dispatcher setup yet.' : 'This project has no commits yet.'} Dispatcher will add the missing setup files and commit the project (your code and the setup together), so a job can run from it.</p>
+      <p>This project has no Dispatcher setup yet. Dispatcher adds the missing files — it changes, deletes and commits nothing. Committing is left to you or the agent.</p>
       {preview && preview.files?.length > 0 && (
         <details className="setup-files"><summary>{preview.files.length} file{preview.files.length === 1 ? '' : 's'} will be added</summary>
           <ul className="files">{preview.files.map((x) => <li key={x.file}><code>{x.file}</code> <span className="muted">— {x.why}</span></li>)}</ul>
         </details>
       )}
-      <button className="pick" disabled={busy} onClick={onSetup}>{busy ? 'Setting up…' : 'Set up and commit'}</button>
+      <button className="pick" disabled={busy} onClick={onSetup}>{busy ? 'Setting up…' : 'Set up'}</button>
+    </div>
+  );
+  // Factory is ready but the repo has no commit at all. A job runs from a commit, so this one case
+  // still needs one — offered explicitly, or make it yourself and re-check. Setup is already written.
+  if (!rdy.head) return (
+    <div className="setup-gate">
+      <p>The setup files are here. A job runs from a commit and this project has none yet. Make the first commit, or commit it yourself and check again.</p>
+      <div className="actions">
+        <button className="pick" disabled={busy} onClick={onCommit}>{busy ? 'Committing…' : 'Make the first commit'}</button>
+        <button disabled={busy} onClick={onRecheck}>Check again</button>
+      </div>
     </div>
   );
   return null;

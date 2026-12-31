@@ -195,6 +195,42 @@ test('a step that breaks off takes no handover away, and loose work is named', (
   assert.match(read, /Not committed yet: the work is in/);
 });
 
+test('a workflow job runs from a snapshot when the factory is not committed, leaving the project untouched', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-home-'));
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: process.execPath, run: { builder: ['-e', BUILD, '{task}'], reviewer: ['-e', READ, '{task}'] } }] }));
+  const role = (m) => `---\nname: R\ndoes: works\n${m}---\n`;
+  const page = '---\nname: Page\ndoes: a\nstarts: b\ndone: c\n---\n## Write\n- By: writer\n- Next: read, when done\n## Read\n- By: editor\n- Next: publish, when fine\n## Publish\n- By: lead\n';
+  // Commit the app only — no factory yet.
+  const dir = project({ 'AGENTS.md': '# x\n', 'a.txt': 'one\n' });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  const head = git(dir, 'rev-parse', 'HEAD');
+  const branch = git(dir, 'symbolic-ref', '--short', 'HEAD');
+  // Write a valid factory on disk, plus a dirty app file and a secret — none committed.
+  for (const [f, t] of Object.entries({ 'factory/factory.json': '{"dispatcher":1,"name":"news"}', 'factory/roles/lead.md': role(''), 'factory/roles/writer.md': role('edits: yes\n'), 'factory/roles/editor.md': role('reviews: yes\n'), 'factory/workflows/page.md': page })) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t);
+  }
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'dirty\n');
+  fs.writeFileSync(path.join(dir, '.env'), 'TOKEN=secret\n');
+  const statusBefore = spawnSync('git', ['-C', dir, 'status', '--porcelain'], { encoding: 'utf8' }).stdout;
+  const out = spawnSync(process.execPath, [CLI, 'run', 'make it two', '--workflow', 'page'], { cwd: dir, encoding: 'utf8', env: { ...process.env, DISPATCHER_HOME: home } });
+  const id = fs.readdirSync(path.join(home, 'runs'))[0];
+  assert.ok(id, out.stderr);
+  // The worktree holds the uncommitted factory, so the agents can read their roles.
+  assert.ok(fs.existsSync(path.join(home, 'runs', id, 'work', 'factory', 'workflows', 'page.md')), 'the worktree has the factory');
+  // The project is untouched: HEAD, branch and the whole working tree are exactly as before.
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
+  assert.equal(git(dir, 'symbolic-ref', '--short', 'HEAD'), branch);
+  assert.equal(spawnSync('git', ['-C', dir, 'status', '--porcelain'], { encoding: 'utf8' }).stdout, statusBefore);
+  // The base is a snapshot: a child of HEAD that carries the factory but not the dirty file or the secret.
+  const base = JSON.parse(fs.readFileSync(path.join(home, 'runs', id, 'task.json'), 'utf8')).base;
+  assert.notEqual(base, head);
+  assert.equal(git(dir, 'rev-parse', `${base}^`), head);
+  const inBase = (f) => spawnSync('git', ['-C', dir, 'cat-file', '-e', `${base}:${f}`]).status === 0;
+  assert.ok(inBase('factory/workflows/page.md'), 'factory is in the base');
+  assert.equal(inBase('.env'), false, 'the secret is not in the base');
+  assert.equal(git(dir, 'show', `${base}:a.txt`), 'one', 'the base keeps the committed app file, not the dirty copy');
+});
+
 test('a hook that calls us sends no commit to the person\'s branch, and a branch called dispatcher is no obstacle', () => {
   const r = build("require('child_process').execSync('git add -A && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x');console.log('Done')");
   git(r.dir, 'branch', 'dispatcher');

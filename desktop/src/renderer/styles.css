@@ -264,7 +264,31 @@ button:disabled { opacity: 0.5; cursor: default; }
 @keyframes beat-slow { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
 .handover-note { color: #f0b429; font-size: 12px; margin: 2px 0 4px; }
 
+/* Collapsible left job rail: clicking an item opens that job's drawer, like clicking its card. */
+.dash-body { display: flex; gap: 12px; align-items: flex-start; }
+.dash-body .board { flex: 1; min-width: 0; }
+.rail { flex: none; width: 212px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px; overflow: hidden; transition: width .18s ease, padding .18s ease, opacity .18s ease; }
+.rail.collapsed { width: 0; padding: 0; border-width: 0; opacity: 0; pointer-events: none; }
+.rail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.rail-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 7px; padding: 6px 8px; cursor: pointer; }
+.rail-item:hover { background: rgba(255,255,255,.03); border-color: var(--line); }
+.rail-item.on { background: rgba(255,255,255,.05); border-color: var(--accent); }
+.rail-item .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--hue, var(--skip)); }
+.rail-item.green { --hue: var(--pass); }
+.rail-item.red { --hue: var(--fail); }
+.rail-item.amber { --hue: var(--ask); }
+.rail-item.blue { --hue: #5a8dee; }
+.rail-item.teal { --hue: #3fb9a6; }
+.rail-item.slate { --hue: #7a8296; }
+.rail-item.attn .dot { box-shadow: 0 0 6px -1px var(--hue); }
+.rail-text { display: flex; flex-direction: column; min-width: 0; }
+.rail-project { font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rail-title { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rail-toggle { padding: 2px 9px; font-size: 13px; line-height: 1.4; }
+.rail-toggle[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+
 @media (prefers-reduced-motion: reduce) {
+  .rail { transition: none; }
   .job, .job::before, .job.attn, .job.live, .job .dot, .spark .tick.run, .balloon, .job-update.fade, .beat-live, .beat-quiet { animation: none !important; }
   .job.live::before { opacity: 0; }
   .beat-live { box-shadow: 0 0 0 2px rgba(57,217,138,.4); }

@@ -1,6 +1,8 @@
 // Takes a task along the steps of a workflow, one fresh worker for each, for as long as the steps are done by roles that make or read
 // something. A step of anyone else, like merging or putting it live, is where it stops: that is for the person, or the agent that called us.
-import { HOMES, isFactory, readFactory } from './factory.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { HOMES, KINDS, isFactory, readFactory } from './factory.mjs';
 import { git, readInside } from './read.mjs';
 import { crew, lastLine, load, note, place, said, standing, step } from './run.mjs';
 
@@ -17,13 +19,29 @@ export const crewSize = (flow, at) => (at && at.by.length > 1 && at.by.every((r)
 /** Who does a step without a person: `{ role, reads }`, or null. */
 export const doerOf = (flow, id) => { const at = flow.steps.find((s) => s.id === id); return at && works(flow, at) ? { role: at.by[0], reads: reading(flow, at, at.by[0]) } : null; };
 
-// The factory of the last commit, as the agents get it: they work in a copy that holds only that.
-function committed(root) {
-  const show = (f) => { const r = git(root, ['show', '--no-textconv', `HEAD:${f}`], { maxBuffer: 1 << 26 }); return r.status === 0 ? r.stdout : ''; };
+// The factory committed at a git ref, as the agents get it from their worktree. Null when that ref has none.
+function fromRef(root, ref) {
+  const show = (f) => { const r = git(root, ['show', '--no-textconv', `${ref}:${f}`], { maxBuffer: 1 << 26 }); return r.status === 0 ? r.stdout : ''; };
   const home = HOMES.find((h) => isFactory(show(`${h}/factory.json`)));
-  if (!home) throw new Error(HOMES.some((h) => isFactory(readInside(root, `${h}/factory.json`))) ? 'The factory is not committed yet, and the agents work in a copy that holds only what is. Commit it first' : 'This project has no factory, so there is no workflow to follow. "dispatcher setup" makes one');
-  const list = git(root, ['ls-tree', '-r', '-z', '--full-tree', 'HEAD', '--', `${home}/`]).stdout.split('\0').filter((l) => /^100/.test(l)).map((l) => l.slice(l.indexOf('\t') + home.length + 2)).filter((f) => /^(roles|workflows|extensions)\/[^/]+$/.test(f));
+  if (!home) return null;
+  const list = git(root, ['ls-tree', '-r', '-z', '--full-tree', ref, '--', `${home}/`]).stdout.split('\0').filter((l) => /^100/.test(l)).map((l) => l.slice(l.indexOf('\t') + home.length + 2)).filter((f) => /^(roles|workflows|extensions)\/[^/]+$/.test(f));
   return { home, factory: readFactory(list, (f) => show(`${home}/${f}`)) };
+}
+// The factory as it sits on disk, committed or not. Lets a project be listed and a job be set up
+// before the person commits the setup — startManaged snapshots these same files onto HEAD for the run.
+function fromDisk(root) {
+  const home = HOMES.find((h) => isFactory(readInside(root, `${h}/factory.json`)));
+  if (!home) return null;
+  const list = KINDS.flatMap((k) => { try { return fs.readdirSync(path.join(root, home, k)).map((f) => `${k}/${f}`); } catch { return []; } })
+    .filter((f) => { try { return fs.statSync(path.join(root, home, f)).isFile(); } catch { return false; } });
+  return { home, factory: readFactory(list, (f) => readInside(root, `${home}/${f}`)) };
+}
+// The factory a job here follows: the one committed at HEAD when there is one, else the one on disk.
+// A job never forces a commit — a working-tree factory is read directly and snapshotted at start.
+function committed(root) {
+  const got = fromRef(root, 'HEAD') ?? fromDisk(root);
+  if (!got) throw new Error('This project has no factory, so there is no workflow to follow. "dispatcher setup" makes one');
+  return got;
 }
 const sound = ({ home, factory }) => { if (factory.problems.length) throw new Error(`The factory has a fault, so nobody can follow it: ${home}/${factory.problems[0].file}: ${factory.problems[0].message}`); };
 

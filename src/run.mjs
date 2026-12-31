@@ -8,7 +8,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { answerOf, canRead } from './events.mjs';
 import { clean, cleanLines as lines, cleanClip } from './keys.mjs';
-import { git, program } from './read.mjs';
+import { git, program, readInside } from './read.mjs';
+import { HOMES, isFactory } from './factory.mjs';
 
 export const home = () => path.resolve(process.env.DISPATCHER_HOME ?? path.join(os.homedir(), '.dispatcher'));
 // An app may keep its program outside the PATH, so a worker can name the whole path. Never one inside the project.
@@ -256,9 +257,46 @@ export function load(id) {
 
 export const list = () => { const runs = path.join(home(), 'runs'); return fs.existsSync(runs) ? fs.readdirSync(runs).filter((d) => fs.existsSync(path.join(runs, d, 'task.json'))).sort().map(load) : []; };
 
+// Whether HEAD already carries a factory, so a workflow job can start from HEAD directly.
+const headHasFactory = (root) => HOMES.some((h) => { const r = git(root, ['show', '--no-textconv', `HEAD:${h}/factory.json`]); return r.status === 0 && isFactory(r.stdout); });
+
+// A throwaway commit: HEAD's tree plus the on-disk setup files (the factory home and the top-level
+// instruction files), with HEAD as its parent. Lets a workflow job run before the person commits the
+// setup, without touching their index, branch or HEAD. Only the named paths are added, so other dirty
+// files and secrets elsewhere stay out of the job. Falls back to HEAD if any git step fails.
+function snapshot(root, head) {
+  const home = HOMES.find((h) => isFactory(readInside(root, `${h}/factory.json`)));
+  if (!home) return head;
+  // A private index, so the person's own index is never touched. shortcut: left in the OS temp dir
+  // (like state()'s indexes) because removing it here would be the one unlink src/ must never contain;
+  // the OS reclaims it. Upgrade only if these accumulate enough to matter.
+  const index = path.join(os.tmpdir(), `dispatcher-snap-${process.pid}-${Date.now()}`);
+  const env = { GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: '0' };
+  if (git(root, ['read-tree', head], { env }).status !== 0) return head;
+  const add = ['AGENTS.md', 'CLAUDE.md', home].filter((p) => fs.existsSync(path.join(root, p)));
+  if (git(root, ['add', '--', ...add], { env, maxBuffer: 1 << 28 }).status !== 0) return head;
+  const tree = git(root, ['write-tree'], { env });
+  if (tree.status !== 0) return head;
+  const name = git(root, ['config', 'user.name']).stdout.trim();
+  const email = git(root, ['config', 'user.email']).stdout.trim();
+  const who = name && email ? [] : ['-c', 'user.name=Dispatcher', '-c', 'user.email=dispatcher@localhost'];
+  const c = git(root, [...who, 'commit-tree', tree.stdout.trim(), '-p', head, '-m', 'Dispatcher: set up for this job'], { env });
+  return c.status === 0 ? c.stdout.trim() : head;
+}
+
+// The commit a workflow job starts from: HEAD when the factory is committed there, else a snapshot of
+// HEAD plus the on-disk setup. An unborn repo is the one case the person must commit first.
+export function baseFor(root) {
+  const head = git(root, ['rev-parse', '--verify', '-q', 'HEAD']).stdout.trim();
+  if (!head) stop('This project has no commit yet. A job runs from a commit, so make one first (your code and the setup together), then start the job.');
+  return headHasFactory(root) ? head : snapshot(root, head);
+}
+
 export function start(dir, task, { now = new Date(), ...more } = {}) {
   const top = out(dir, 'rev-parse', '--show-toplevel');
-  const base = git(top, ['rev-parse', '--verify', '-q', 'HEAD']).stdout.trim() || stop('This project has no commit yet, and a task starts from one');
+  // A workflow job needs the factory in its worktree; snapshot it off HEAD when it isn't committed.
+  const base = more.flow ? baseFor(top)
+    : (git(top, ['rev-parse', '--verify', '-q', 'HEAD']).stdout.trim() || stop('This project has no commit yet, and a task starts from one'));
   let real = home();
   while (!fs.existsSync(real)) real = path.dirname(real);
   const inside = path.relative(fs.realpathSync.native(top), path.join(fs.realpathSync.native(real), path.relative(real, home())));
