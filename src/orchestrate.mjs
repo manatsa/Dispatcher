@@ -7,7 +7,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { home, alive, lives, load, workers, start, stopRun } from './run.mjs';
 import { withPresets } from './who.mjs';
-import { follow, flowOf } from './flow.mjs';
+import { follow, flowOf, whereTo, crewSize } from './flow.mjs';
 import { AGENTS } from './agents.mjs';
 import { accounts, worst, FULL, askAccount } from './accounts.mjs';
 
@@ -212,7 +212,11 @@ export function budgetBlock(run, m) {
   const b = m?.budget;
   if (!b) return null;
   const steps = run.steps.reduce((t, s) => t + (s.crew?.length ?? 1), 0); // a crew step is one entry but ran N reviewers; each counts against the step budget, which is the cost cap
-  if (b.steps && steps >= b.steps) return `step budget reached (${steps}/${b.steps})`;
+  // The next step may be a crew of N: count it before it runs, so the gate (and the card) block at the
+  // budget rather than letting a crew overshoot by N-1 and the driver spin on a silent permit refusal.
+  // A card model (taskOf) carries crewAt; a live run (load) has the flow object, so derive it.
+  let next = run.crewAt; if (next === undefined) { try { const to = whereTo(run); next = to.at ? crewSize(run.flow, to.at) : 1; } catch { next = 1; } }
+  if (b.steps && steps + next > b.steps) return `step budget reached (${steps}/${b.steps})`;
   const mins = run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60;
   if (b.minutes && mins >= b.minutes) return `time budget reached (${Math.round(mins)}/${b.minutes} min)`;
   return null;
@@ -451,15 +455,7 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
       pick: picker,
       tell,
       owner: h.gen, // only this owner may step a managed job; the guard in step() enforces it
-      permit: (worker) => { // guardrails for every worker first, then budget lookahead for a crew, then account capacity, before any runs
-        const list = Array.isArray(worker) ? worker : [worker];
-        for (const w of list) { const g = guardCheck(id, w); if (g) return g; }
-        // The gate's budget check runs before a step and can't see a crew's size; a crew of N would overshoot
-        // a step budget by N-1 (gate allows at used < budget, then N reviewers land). Count the crew here.
-        const b = list.length > 1 ? manageOf(id)?.budget : null;
-        if (b?.steps) { const used = load(id).steps.reduce((t, s) => t + (s.crew?.length ?? 1), 0); if (used + list.length > b.steps) return `step budget reached (${used}/${b.steps})`; }
-        return capacityBlock(id, worker);
-      },
+      permit: (worker) => { for (const w of Array.isArray(worker) ? worker : [worker]) { const g = guardCheck(id, w); if (g) return g; } return capacityBlock(id, worker); }, // guardrails for every worker first, then account capacity; the crew's budget is counted by budgetBlock at the gate
       ready: () => refreshAccounts(id).catch(() => {}), // refresh stale account readings before each step, so a metered agent is measured rather than stalled
       capMinutes: (run) => { const b = manageOf(id)?.budget; return b?.minutes ? Math.max(1, b.minutes - run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60) : undefined; },
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),

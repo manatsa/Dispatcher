@@ -350,19 +350,23 @@ export async function crew(run, team, { more, judge, owner, cap } = {}) {
   const n = (run.steps.at(-1)?.n ?? 0) + 1;
   const at = (end) => path.join(run.at, `${n}.${end}`);
   const began = Date.now();
-  const crewList = team.map((t) => ({ worker: t.worker.name, role: t.role, agent: t.worker.agent }));
+  const crewList = team.map((t) => ({ worker: t.worker.name, role: t.role, agent: t.worker.agent, ...(t.worker.speaks ? { speaks: t.worker.speaks } : {}) }));
   // No `session`: a joined step can't be resumed with `talk`.
   put(at('start'), JSON.stringify({ worker: crewList.map((c) => c.worker).join(', '), role: team[0].role, crew: crewList, ...more, pid: process.pid, up: os.uptime(), own: BORN, began: new Date(began).toISOString() }));
   const before = state(run.work, at('before'));
   const fds = [];
   const reviewers = team.map((t, k) => {
-    const o = fs.openSync(at(`${k}.md`), 'wx', 0o600); const outFd = 3 + fds.push(o) - 1;
+    // A structured-output agent (speaks) streams events to `${k}.out`, parsed at the join as step() does;
+    // a plain worker writes its handover straight to `${k}.md`.
+    const sp = t.worker.speaks;
+    const o = fs.openSync(at(sp ? `${k}.out` : `${k}.md`), 'wx', 0o600); const outFd = 3 + fds.push(o) - 1;
     const e = fs.openSync(at(`${k}.log`), 'wx', 0o600); const logFd = 3 + fds.push(e) - 1;
     const minutes = Math.min(t.worker.minutes, cap ?? t.worker.minutes); // each reviewer keeps its own time cap, as step() does, not just the leader's overall one
-    return { file: files[k], args: t.worker.run.reviewer.map((a) => (a === '{task}' ? t.text : a)), cwd: run.work, env: pushless({ ...apart(process.env), ...t.worker.env }, run.work), outFd, logFd, minutes };
+    const args = [...t.worker.run.reviewer, ...(sp ? t.worker.run.events : [])].map((a) => (a === '{task}' ? t.text : a));
+    return { file: files[k], args, cwd: run.work, env: pushless({ ...apart(process.env), ...t.worker.env }, run.work), outFd, logFd, minutes };
   });
   const doneFd = 3 + fds.push(fs.openSync(at('done'), 'wx', 0o600)) - 1;
-  const minutes = Math.min(Math.max(...team.map((t) => t.worker.minutes)), cap ?? Infinity); // the leader's overall backstop; each reviewer also has its own cap above
+  const minutes = Math.min(Math.max(...team.map((t) => t.worker.minutes)) + 2, cap ?? Infinity); // the leader's overall backstop: a margin over the slowest reviewer's own cap, so a per-reviewer timeout fires first
   // The leader runs as plain Node even inside Electron; each reviewer carries its own env in the spec.
   const r = await finish(process.execPath, [CREW], { cwd: run.work, env: { ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'ignore', 'ignore', ...fds] }, minutes * 60000, (pid) => put(at('pid'), String(pid)), JSON.stringify({ doneFd, reviewers }));
   for (const fd of fds) { try { fs.closeSync(fd); } catch { /* the leader may have closed it */ } }
@@ -372,9 +376,12 @@ export async function crew(run, team, { more, judge, owner, cap } = {}) {
   for (const ln of (fs.existsSync(at('done')) ? fs.readFileSync(at('done'), 'utf8') : '').split('\n').filter(Boolean)) { try { const d = JSON.parse(ln); codes[d.k] = d; } catch { /* a torn line is a missing reviewer */ } }
   const share = Math.max(1000, Math.floor(12000 / team.length));
   const parts = team.map((t, k) => {
+    // A speaking reviewer's events are in `${k}.out`; parse them to its final handover, as step() does.
+    const heard = t.worker.speaks ? answerOf(t.worker.speaks, reported(at(`${k}.out`)), run.work) : null;
+    if (heard) put(at(`${k}.md`), heard.done && !heard.error ? heard.final : ''); // the words of an error are the reason, never a handover
     const md = cleanClip(fs.existsSync(at(`${k}.md`)) ? fs.readFileSync(at(`${k}.md`), 'utf8') : '', share);
     const code = codes[k];
-    const bad = !code ? 'did not finish' : code.error ? line(code.error) : (code.code ?? code.signal) !== 0 ? `ended with code ${code.code ?? code.signal}` : !md ? 'said nothing at the end' : '';
+    const bad = !code ? 'did not finish' : code.error ? line(code.error) : (code.code ?? code.signal) !== 0 ? `ended with code ${code.code ?? code.signal}${heard?.error ? `: ${line(heard.error)}` : ''}` : heard?.error ? `ended with an error: ${line(heard.error)}` : t.worker.speaks && !heard?.done ? 'ended before it was done' : !md ? 'said nothing at the end' : '';
     const j = bad ? {} : (judge?.(md, { changed: !same }) ?? {});
     const why = bad || j.why || '';
     return { worker: t.worker.name, role: t.role, agent: t.worker.agent, handover: md, ...(j.next ? { next: j.next } : {}), ...(j.ask ? { ask: j.ask } : {}), ...(code?.timeout ? { timeout: true } : {}), ok: !why, why };

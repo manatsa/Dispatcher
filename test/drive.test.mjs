@@ -143,6 +143,23 @@ test('when two reviewers disagree, the earliest step (the send-back) wins', asyn
   assert.equal(check.next, 'write', 'the send-back (earliest step) wins over the publish route');
 });
 
+test('a crew the budget cannot afford blocks at the gate, shown as "Budget reached", not a silent spin', async () => {
+  const FAN = '---\nname: Page\ndoes: a\nstarts: b\ndone: c\n---\n## Write\n- By: writer\n## Check\n- By: editor, auditor\n- Next: write, when it is wrong\n- Next: publish, when it is fine\n## Publish\n- By: lead\n- Asks: the person\n';
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-bud-'));
+  const node = (js) => ['-e', `const fs=require('fs');const told=process.argv[1];${js}`, '{task}'];
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: process.execPath, run: { builder: node("fs.appendFileSync('page.txt','xx');console.log('Wrote it\\nNext: check')"), reviewer: node(REVIEW) } }] }));
+  const dir = project({ ...FILES, 'factory/roles/auditor.md': role('reviews: yes\n'), 'factory/workflows/page.md': FAN });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  process.env.DISPATCHER_HOME = home;
+  const { id } = startManaged(dir, 'a reviewed page', { workflow: 'page', does: { writer: 'w', editor: 'w', auditor: 'w' }, goal: 'x', budget: { steps: 2 } });
+  await drive(id); // Write (1 step) runs; the Check crew of 2 would make 3 > 2, so the gate must stop it
+  const check = load(id).steps.find((s) => s.step === 'check');
+  assert.ok(!check, `the crew must not run when the budget cannot afford it: ${JSON.stringify(check)}`);
+  const c = cards().find((x) => x.id === id);
+  assert.equal(c.label, 'Budget reached', `the card should name the budget, not spin: ${JSON.stringify(c)}`);
+  assert.ok(c.blocked, 'a budget-blocked job must be left alone by the 4s driver, not retried forever');
+});
+
 test('a crew with a missing worker writes no half-step, so the job is not wedged (and resumes once restored)', async () => {
   const o = await import('../src/orchestrate.mjs');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-miss-'));

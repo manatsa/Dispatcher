@@ -12,6 +12,8 @@ const works = (flow, s) => s.by.length >= 1 && s.by.every((r) => flow.roles[r]?.
 
 /** The roles an agent can work as, and whether each only reads. */
 export const teamOf = (roles) => Object.entries(roles).filter(([, r]) => r.edits || r.reviews).map(([id, r]) => ({ id, reads: !r.edits }));
+/** How many agents a step runs at once: the reviewer count if it fans out as a crew, else 1. */
+export const crewSize = (flow, at) => (at && at.by.length > 1 && at.by.every((r) => (flow.roles[r]?.edits || flow.roles[r]?.reviews) && reading(flow, at, r)) ? at.by.length : 1);
 /** Who does a step without a person: `{ role, reads }`, or null. */
 export const doerOf = (flow, id) => { const at = flow.steps.find((s) => s.id === id); return at && works(flow, at) ? { role: at.by[0], reads: reading(flow, at, at.by[0]) } : null; };
 
