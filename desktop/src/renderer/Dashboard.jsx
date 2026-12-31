@@ -285,7 +285,12 @@ export default function Dashboard() {
 // and optional budget. Everything the loop needs is set before the first step.
 function NewJob({ onClose }) {
   const [folder, setFolder] = useState(null);
-  const [flows, setFlows] = useState(null);
+  const [rdy, setRdy] = useState(null);        // readiness state from the main process
+  const [preview, setPreview] = useState(null); // setup-plan files, for the "none"/no-commit case
+  const [note, setNote] = useState(null);       // after a commit: what was added, what was held back
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  // the job form (shown once the project is ready)
   const [wf, setWf] = useState('');
   const [task, setTask] = useState('');
   const [goal, setGoal] = useState('');
@@ -295,22 +300,41 @@ function NewJob({ onClose }) {
   const [ask, setAsk] = useState('');
   const [optIn, setOptIn] = useState(false);
   const [standins, setStandins] = useState([]);
-  const [seats, setSeats] = useState([]); // the workers this project can actually seat (what pickerFor resolves)
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState(null);
+  const [seats, setSeats] = useState([]);
 
-  const pick = async () => {
-    setErr(null);
-    const f = await api.pickFolder();
-    if (!f) return;
-    setFolder(f);
+  const onReady = async (f, r) => { setRdy(r); if (r.factory === 'ready') { setSeats(await api.seatable(f).catch(() => [])); setWf(r.workflows[0]?.id ?? ''); } };
+  const needsSetup = (r) => r && r.git && (r.factory === 'none' || r.factory === null);
+
+  const load = async (f) => {
+    setErr(null); setPreview(null); setNote(null);
     try {
-      const [fl, sw] = await Promise.all([api.workflows(f), api.seatable(f)]);
-      setFlows(fl); setSeats(sw); setWf(fl[0]?.id ?? '');
-    } catch (e) { setErr(String(e.message ?? e)); setFlows([]); }
+      const r = await api.readiness(f);
+      await onReady(f, r);
+      if (needsSetup(r)) setPreview(await api.setupPlan(f).catch(() => null));
+    } catch (e) { setErr(String(e.message ?? e)); }
   };
-  const roles = flows?.find((f) => f.id === wf)?.roles ?? [];
-  const ready = folder && wf && task.trim() && roles.every((r) => does[r.id]);
+  const pick = async () => { const f = await api.pickFolder(); if (!f) return; setFolder(f); setRdy(null); load(f); };
+
+  const makeRepo = async () => {
+    setBusy(true); setErr(null);
+    try { const r = await api.setupInit(folder); await onReady(folder, r); if (needsSetup(r)) setPreview(await api.setupPlan(folder).catch(() => null)); }
+    catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
+  };
+  // Write the missing setup files, then commit the project (app + setup) so the job's checkout has them.
+  const setUp = async () => {
+    setBusy(true); setErr(null);
+    try { await api.setupApply(folder); const r = await api.setupCommit(folder); setNote(r); await onReady(folder, r.state); }
+    catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
+  };
+  // Factory files are already written; just commit them.
+  const commitSetup = async () => {
+    setBusy(true); setErr(null);
+    try { const r = await api.setupCommit(folder); setNote(r); await onReady(folder, r.state); }
+    catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
+  };
+
+  const roles = rdy?.workflows?.find((f) => f.id === wf)?.roles ?? [];
+  const ready = rdy?.factory === 'ready' && wf && task.trim() && roles.every((r) => does[r.id]);
 
   const start = async () => {
     setErr(null); setBusy(true);
@@ -331,12 +355,18 @@ function NewJob({ onClose }) {
         <button className="pick" onClick={pick}>Pick a project folder…</button>
       ) : (
         <>
-          <code className="folder">{folder}</code>
-          {!flows ? <p className="muted">Reading workflows…</p> : flows.length === 0 ? (
-            <p className="muted">This project has no workflows. Run <code>dispatcher setup</code> there first.</p>
-          ) : (
+          <div className="newjob-folder"><code className="folder">{folder}</code><button className="linkish" onClick={pick}>Change</button></div>
+          {rdy?.subdir ? <p className="muted">The job runs from the repository root <code>{rdy.root}</code>.</p> : null}
+          {!rdy ? <p className="muted">Checking the project…</p> : (
+            <SetupGate
+              rdy={rdy} preview={preview} note={note} busy={busy}
+              onInit={makeRepo} onSetup={setUp} onCommit={commitSetup}
+            />
+          )}
+          {rdy?.factory === 'ready' && (
             <>
-              <label>Workflow<select value={wf} onChange={(e) => setWf(e.target.value)}>{flows.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+              {rdy.dirty && <p className="warn-note">This project has uncommitted changes. The job runs from the last commit, so those changes are left out of it.</p>}
+              <label>Workflow<select value={wf} onChange={(e) => setWf(e.target.value)}>{rdy.workflows.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
               <label>Task<input value={task} onChange={(e) => setTask(e.target.value)} placeholder="What should it build?" /></label>
               <label>Goal <span className="muted">(when is it done)</span><input value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="Optional — defaults to the task" /></label>
               {roles.map((r) => (
@@ -366,4 +396,40 @@ function NewJob({ onClose }) {
       )}
     </div>
   );
+}
+
+// The readiness guide: whatever stands between a picked folder and a runnable job — not a repo, no
+// commit, no factory, an uncommitted or faulty factory — with the one action that moves it forward.
+function SetupGate({ rdy, preview, note, busy, onInit, onSetup, onCommit }) {
+  if (note) return (
+    <div className="setup-note">
+      <p><strong>{note.committed.length}</strong> file{note.committed.length === 1 ? '' : 's'} committed.{note.excluded.length ? ` ${note.excluded.length} secret-looking file${note.excluded.length === 1 ? '' : 's'} left out: ${note.excluded.join(', ')}.` : ''}</p>
+    </div>
+  );
+  if (!rdy.git) return (
+    <div className="setup-gate">
+      <p>This folder isn't a Git repository yet. A job works from a commit, so Dispatcher needs one here.</p>
+      <button className="pick" disabled={busy} onClick={onInit}>{busy ? 'Starting Git…' : 'Make it a Git repository'}</button>
+    </div>
+  );
+  if (rdy.factory === 'faulty') return <p className="error">This project's factory has a fault, so no job can run yet: {rdy.detail}</p>;
+  if (rdy.factory === 'no-workflow') return <p className="warn-note">This project's factory has no workflow a job can run. Add one in its <code>factory/workflows</code>, then reopen this.</p>;
+  if (rdy.factory === 'uncommitted') return (
+    <div className="setup-gate">
+      <p>The setup files are here but not committed. The agents work in a copy that holds only committed files, so they must be committed first.</p>
+      <button className="pick" disabled={busy} onClick={onCommit}>{busy ? 'Committing…' : 'Commit the setup'}</button>
+    </div>
+  );
+  if (rdy.factory === 'none' || rdy.factory === null) return (
+    <div className="setup-gate">
+      <p>{rdy.head ? 'This project has no Dispatcher setup yet.' : 'This project has no commits yet.'} Dispatcher will add the missing setup files and commit the project (your code and the setup together), so a job can run from it.</p>
+      {preview && preview.files?.length > 0 && (
+        <details className="setup-files"><summary>{preview.files.length} file{preview.files.length === 1 ? '' : 's'} will be added</summary>
+          <ul className="files">{preview.files.map((x) => <li key={x.file}><code>{x.file}</code> <span className="muted">— {x.why}</span></li>)}</ul>
+        </details>
+      )}
+      <button className="pick" disabled={busy} onClick={onSetup}>{busy ? 'Setting up…' : 'Set up and commit'}</button>
+    </div>
+  );
+  return null;
 }

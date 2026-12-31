@@ -1,5 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
+// Strip Electron's "Error invoking remote method 'x': Error: " wrapper so the dialog shows the plain
+// engine message (e.g. a factory fault) instead of the IPC plumbing around it.
+const clean = (p) => p.catch((e) => { throw new Error(String(e?.message ?? e).replace(/^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/, '')); });
+
 // Allow-listed, typed bridge. The renderer gets exactly these calls, nothing else.
 contextBridge.exposeInMainWorld('dispatcher', {
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
@@ -8,8 +12,12 @@ contextBridge.exposeInMainWorld('dispatcher', {
   audit: (folder) => ipcRenderer.invoke('audit', folder),
   pace: (folder) => ipcRenderer.invoke('pace', folder),
   goals: (folder) => ipcRenderer.invoke('goals', folder),
-  setupPlan: (folder) => ipcRenderer.invoke('setup-plan', folder),
-  setupApply: (folder) => ipcRenderer.invoke('setup-apply', folder),
+  setupPlan: (folder) => clean(ipcRenderer.invoke('setup-plan', folder)),
+  setupApply: (folder) => clean(ipcRenderer.invoke('setup-apply', folder)),
+  readiness: (folder) => clean(ipcRenderer.invoke('readiness', folder)),
+  setupInit: (folder) => clean(ipcRenderer.invoke('setup-init', folder)),
+  commitPlan: (folder) => clean(ipcRenderer.invoke('commit-plan', folder)),
+  setupCommit: (folder) => clean(ipcRenderer.invoke('setup-commit', folder)),
   accounts: () => ipcRenderer.invoke('accounts'),
   board: () => ipcRenderer.invoke('board'),
   jobLog: (id, offset) => ipcRenderer.invoke('job-log', id, offset),
