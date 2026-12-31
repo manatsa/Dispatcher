@@ -429,12 +429,13 @@ function NewJob({ onClose }) {
                     {rdy.windows && maxReviewers > 0 && <p className="muted">On Windows a crew can't run reviewers at once, so Simple takes one reviewer here.</p>}
                   </fieldset>
                   {commonFields}
+                  {reviewers.length > 0 && !simpleWf && <p className="muted">This factory has no workflow for {reviewers.length} reviewer{reviewers.length === 1 ? '' : 's'}. Pick a different number, or use Advanced.</p>}
                   {simpleWf && <p className="muted">Runs the “{simpleWf.name}” workflow. Each reviewer uses a step of the budget.</p>}
                   <button className="pick" disabled={!simpleReady || busy} onClick={startSimple}>{busy ? 'Starting…' : 'Start it driving'}</button>
                 </>
               ) : (
                 <>
-                  <label>Workflow<select value={wf} onChange={(e) => setWf(e.target.value)}>{rdy.workflows.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+                  <label>Workflow<select value={wf} onChange={(e) => { const id = e.target.value; setWf(id); const keep = new Set((rdy.workflows.find((f) => f.id === id)?.roles ?? []).map((r) => r.id)); setDoes((d) => Object.fromEntries(Object.entries(d).filter(([k]) => keep.has(k)))); }}>{rdy.workflows.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
                   {roles.map((r) => (
                     <label key={r.id}>Worker for <b>{r.id}</b>{r.reads ? ' (reviews)' : ''}
                       <select value={does[r.id] ?? ''} onChange={(e) => setDoes((d) => ({ ...d, [r.id]: e.target.value }))}>
