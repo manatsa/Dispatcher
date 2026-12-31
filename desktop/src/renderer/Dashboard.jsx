@@ -296,6 +296,7 @@ function NewJob({ onClose }) {
   const [goal, setGoal] = useState('');
   const [does, setDoes] = useState({});
   const [steps, setSteps] = useState('');
+  const [mins, setMins] = useState('');
   const [deny, setDeny] = useState('');
   const [ask, setAsk] = useState('');
   const [optIn, setOptIn] = useState(false);
@@ -319,7 +320,7 @@ function NewJob({ onClose }) {
       if (needsSetup(r)) { const p = await api.setupPlan(f).catch(() => null); if (my === loadId.current) setPreview(p); }
     } catch (e) { if (my === loadId.current) setErr(String(e.message ?? e)); }
   };
-  const pick = async () => { const f = await api.pickFolder(); if (!f) return; setFolder(f); setRdy(null); setDoes({}); setStandins([]); setWf(''); setSeats([]); setBuilder(''); setReviewers([]); load(f); };
+  const pick = async () => { const f = await api.pickFolder(); if (!f) return; setFolder(f); setRdy(null); setDoes({}); setStandins([]); setWf(''); setSeats([]); setBuilder(''); setReviewers([]); setSteps(''); setMins(''); load(f); };
 
   const makeRepo = async () => {
     setBusy(true); setErr(null);
@@ -349,13 +350,16 @@ function NewJob({ onClose }) {
   const workflows = rdy?.workflows ?? [];
   const editors = (w) => w.roles.filter((r) => !r.reads);
   const revsOf = (w) => w.roles.filter((r) => r.reads);
-  const wfForReviewers = (n) => workflows.find((w) => editors(w).length === 1 && revsOf(w).length === n);
+  const fits = (w, n) => editors(w).length === 1 && revsOf(w).length === n;
+  // Prefer the named build/crew workflow, so one reviewer runs "Build a feature", not whichever
+  // one-reviewer workflow sorts first ("Fix a bug"). Fall back to shape for a custom factory.
+  const wfForReviewers = (n) => { const want = n === 1 ? 'feature' : `crew${n}`; return workflows.find((w) => w.id === want && fits(w, n)) ?? workflows.find((w) => fits(w, n)); };
   const maxReviewers = (rdy?.windows ? [1] : [1, 2, 3]).filter((n) => wfForReviewers(n)).pop() ?? 0;
   const simpleWf = wfForReviewers(reviewers.length);
   const simpleReady = rdy?.factory === 'ready' && builder && reviewers.length >= 1 && !!simpleWf && task.trim();
 
   const common = () => {
-    const budget = steps.trim() && Number(steps) > 0 ? { steps: Number(steps) } : {};
+    const budget = { ...(Number(steps) > 0 ? { steps: Number(steps) } : {}), ...(Number(mins) > 0 ? { minutes: Number(mins) } : {}) };
     const classes = (s) => s.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean);
     const guard = deny.trim() || ask.trim() ? { deny: classes(deny), ask: classes(ask) } : null;
     return { task: task.trim(), goal: goal.trim(), budget, guard, capacityOptIn: optIn };
@@ -367,14 +371,16 @@ function NewJob({ onClose }) {
     const ed = editors(w)[0].id;
     const rv = revsOf(w).map((r) => r.id);
     const d = { [ed]: builder, ...Object.fromEntries(rv.map((id, i) => [id, reviewers[i]])) };
-    launch({ ...common(), workflow: w.id, does: d, standins: reviewers });
+    // No stand-ins: a reviewer standing in for the builder would review its own work.
+    launch({ ...common(), workflow: w.id, does: d, standins: [] });
   };
 
   const commonFields = (
     <>
       <label>Task<input value={task} onChange={(e) => setTask(e.target.value)} placeholder="What should it build?" /></label>
       <label>Goal <span className="muted">(when is it done)</span><input value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="Optional — defaults to the task" /></label>
-      <label>Step budget <span className="muted">(optional)</span><input value={steps} onChange={(e) => setSteps(e.target.value.replace(/\D/g, ''))} placeholder="e.g. 20" /></label>
+      <label>Step budget <span className="muted">(blank = 40)</span><input value={steps} onChange={(e) => setSteps(e.target.value.replace(/\D/g, ''))} placeholder="40" /></label>
+      <label>Minute budget <span className="muted">(blank = 120)</span><input value={mins} onChange={(e) => setMins(e.target.value.replace(/\D/g, ''))} placeholder="120" /></label>
       <label>Never allow <span className="muted">(comma-separated, e.g. push, delete)</span><input value={deny} onChange={(e) => setDeny(e.target.value)} placeholder="optional" /></label>
       <label>Ask me first <span className="muted">(e.g. spend, network)</span><input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="optional" /></label>
       <label className="check"><input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} /> Run even when an agent's usage can't be measured</label>
@@ -414,14 +420,16 @@ function NewJob({ onClose }) {
                   </label>
                   <fieldset className="standins">
                     <legend>Reviewers <span className="muted">{maxReviewers > 1 ? `(read the change at once, up to ${maxReviewers})` : '(read the change)'}</span></legend>
-                    {maxReviewers === 0 ? <p className="muted">This project's factory has no build-and-review workflow. Use Advanced.</p> : seats.filter((a) => a.name !== builder).map((a) => {
-                      const on = reviewers.includes(a.name);
-                      return <label key={a.name} className="check"><input type="checkbox" checked={on} disabled={!on && reviewers.length >= maxReviewers} onChange={(e) => setReviewers((s) => (e.target.checked ? [...s, a.name] : s.filter((n) => n !== a.name)))} /> {a.label}</label>;
-                    })}
+                    {maxReviewers === 0 ? <p className="muted">This project's factory has no build-and-review workflow. Use Advanced.</p>
+                      : seats.filter((a) => a.name !== builder).length === 0 ? <p className="muted">Only one worker is set up, so no one is left to review. Add another worker, or use Advanced for a single-worker run.</p>
+                        : seats.filter((a) => a.name !== builder).map((a) => {
+                          const on = reviewers.includes(a.name);
+                          return <label key={a.name} className="check"><input type="checkbox" checked={on} disabled={!on && reviewers.length >= maxReviewers} onChange={(e) => setReviewers((s) => (e.target.checked ? [...s, a.name] : s.filter((n) => n !== a.name)))} /> {a.label}</label>;
+                        })}
                     {rdy.windows && maxReviewers > 0 && <p className="muted">On Windows a crew can't run reviewers at once, so Simple takes one reviewer here.</p>}
                   </fieldset>
                   {commonFields}
-                  <p className="muted">Budget defaults to 40 steps / 120 minutes; each reviewer uses a step.</p>
+                  {simpleWf && <p className="muted">Runs the “{simpleWf.name}” workflow. Each reviewer uses a step of the budget.</p>}
                   <button className="pick" disabled={!simpleReady || busy} onClick={startSimple}>{busy ? 'Starting…' : 'Start it driving'}</button>
                 </>
               ) : (

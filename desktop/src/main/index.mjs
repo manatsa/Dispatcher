@@ -194,12 +194,15 @@ app.whenReady().then(() => {
   // Where a picked folder stands on the way to running a job: git, a commit, a factory, workflows.
   // Returns a named state, never the engine's raw "no factory" throw, so the dialog can guide setup.
   const readyDeps = async () => ({ git: (await engine('read.mjs')).git, flowsOf: (await engine('flow.mjs')).flowsOf });
-  ipcMain.handle('readiness', gated(async (f) => ({ ...classify(f, await readyDeps()), windows: process.platform === 'win32' })));
-  ipcMain.handle('setup-init', gated(async (f) => { initRepo(f, await readyDeps()); return classify(f, await readyDeps()); }));
+  // The readiness state the dialog drives off. Carries `windows` so the Simple tab caps a review crew
+  // there — every handler that returns readiness uses this, or the cap vanishes after setup/commit.
+  const ready = async (f) => ({ ...classify(f, await readyDeps()), windows: process.platform === 'win32' });
+  ipcMain.handle('readiness', gated(async (f) => ready(f)));
+  ipcMain.handle('setup-init', gated(async (f) => { initRepo(f, await readyDeps()); return ready(f); }));
   // What a "commit everything" would add (changed + untracked, secrets held back). Reads only.
   ipcMain.handle('commit-plan', gated(async (f) => commitPlan(f, await readyDeps())));
   // Commit the app + setup so the job's checkout (which runs from HEAD) has them. Fixed message.
-  ipcMain.handle('setup-commit', gated(async (f) => { const r = commit(f, await readyDeps(), 'Set up Dispatcher'); return { ...r, state: classify(f, await readyDeps()) }; }));
+  ipcMain.handle('setup-commit', gated(async (f) => { const r = commit(f, await readyDeps(), 'Set up Dispatcher'); return { ...r, state: await ready(f) }; }));
 
   // Agents installed for this folder: what the user can start here.
   ipcMain.handle('agents', gated(async (f) => {

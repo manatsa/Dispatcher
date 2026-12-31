@@ -11,7 +11,7 @@ import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
 import { load, crew, workers } from '../src/run.mjs';
 import { AGENTS } from '../src/agents.mjs';
-import { project } from './helpers.mjs';
+import { project, CLI } from './helpers.mjs';
 
 // A workflow a team with no code can run: lead decides, a writer writes, an editor reviews, lead publishes.
 const role = (more) => `---\nname: R\ndoes: works\n${more}---\n`;
@@ -103,6 +103,25 @@ test('a step by two reviewers runs them at once and joins their routes', async (
   assert.ok(check?.crew?.length === 2, `the check step did not run as a crew of two: ${JSON.stringify(check)}`);
   assert.equal(check.next, 'publish', 'two agreeing reviewers joined to the publish route');
   assert.ok(check.crew.every((p) => p.ok), 'both reviewers finished cleanly');
+});
+
+// The desktop Simple tab seats a builder + N reviewers onto crew-N. Prove the real software crew2 is
+// accepted with just two reviewers (no reviewer3) and that its review runs as a concurrent crew of two.
+test('the software crew2 is accepted with two reviewers and drives its review as a crew of two', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-crew2-'));
+  // The builder runs on both the build step and the try step; route by a marker so build→try→review.
+  const BUILD = "if(fs.existsSync('.built')){console.log('Tried it\\nNext: review')}else{fs.writeFileSync('.built','1');console.log('Built it\\nNext: try')}";
+  const CLEAN = "console.log('No findings\\n**Next: merge.**')";
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: process.execPath, run: { builder: ['-e', BUILD, '{task}'], reviewer: ['-e', CLEAN, '{task}'] } }] }));
+  const dir = project({ 'app.js': 'x\n' });
+  spawnSync(process.execPath, [CLI, 'setup', dir]);
+  for (const a of [['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  process.env.DISPATCHER_HOME = home;
+  const { id } = startManaged(dir, 'build a thing', { workflow: 'crew2', does: { builder: 'w', reviewer: 'w', reviewer2: 'w' }, goal: 'x' }); // no reviewer3
+  await drive(id);
+  const review = load(id).steps.find((s) => s.step === 'review');
+  assert.ok(review?.crew?.length === 2, `the review step did not run as a crew of two: ${JSON.stringify(review)}`);
+  assert.ok(review.crew.every((p) => p.ok), 'both reviewers finished cleanly');
 });
 
 test('a running crew shows a heartbeat per reviewer and reads as "reviewing"', async () => {
