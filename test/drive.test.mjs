@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf, claimHeadroom, capacityBlock, adopt } from '../src/orchestrate.mjs';
+import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf, claimHeadroom, capacityBlock, adopt, ownerOf } from '../src/orchestrate.mjs';
 import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
 import { load } from '../src/run.mjs';
@@ -57,6 +57,7 @@ test('the CLI "answer --next end" signs off a person-gate and the job ends, exit
   assert.ok(steps.some((s) => s.next === 'end' && s.said === 'ship it now'), `the sign-off did not route to end: ${JSON.stringify(steps.map((s) => [s.role, s.next, s.said]))}`);
   const card = cards().find((c) => c.id === id);
   assert.ok(['end', 'done'].includes(card.state), `the job should have finished after the sign-off, was ${card.state}`);
+  assert.equal(ownerOf(id), null, 'the CLI released the owner lock after answering');
 });
 
 test('a failed step leaves a card the driver skips, so it is not re-run', async () => {

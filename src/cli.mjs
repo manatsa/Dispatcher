@@ -438,14 +438,17 @@ const flagOf = (argv, flag) => { const i = argv.indexOf(flag); return i < 0 ? un
 // Steer a self-driving job from the terminal, the way the dashboard does: revive it after a stop or
 // the kill switch, answer an open question/permission, then drive it on to its next gate.
 async function steerJob(verb, argv) {
-  const id = argv.find((a) => !a.startsWith('-'));
+  const next = flagOf(argv, '--next');
+  const nextIdx = argv.indexOf('--next');
+  const skip = nextIdx >= 0 ? nextIdx + 1 : -1; // the index of --next's value, to leave out; -1 when there is no --next
+  const positional = argv.filter((a, i) => !a.startsWith('-') && i !== skip); // the id and any answer words, never a flag's value
+  const id = positional[0];
   if (!id) return fail(`${COMMAND} ${verb} needs a job id — see them with ${COMMAND} board`);
   try {
     if (!isManaged(id)) return fail('that is not a self-driving job; steer a plain task with run --on');
     if (verb === 'revive') reviveJob(id);
     else if (verb === 'answer') {
-      const next = flagOf(argv, '--next');
-      const words = argv.filter((a) => a !== id && a !== next && !a.startsWith('-')).join(' ').trim();
+      const words = positional.slice(1).join(' ').trim();
       const open = requests(id);
       if (open.length) { // a permission or other request the job raised (a req-*.json file)
         const req = open[0];
@@ -453,10 +456,13 @@ async function steerJob(verb, argv) {
         if (!decision) return fail(`answer it: ${COMMAND} answer ${id} grant  (or deny, or free text)`);
         resolveReq(id, req.reqId, decision, req.revision);
       } else { // a workflow person-gate or an agent's question — no request file; route it through byPerson
-        const run = load(id);
-        if (run.steps.some((s) => s.running)) return fail('a step is running right now; wait for it, then answer');
+        // Hold the owner lock BEFORE reading the run, so no live driver advances it between our load and note.
         let h; try { h = acquire(id); } catch { return fail('that job is driving under an owner; steer it from the dashboard'); }
-        try { byPerson(run, { answer: words || undefined, next: next || undefined }); } finally { release(h); }
+        try {
+          const run = load(id);
+          if (run.steps.some((s) => s.running)) return fail('a step is running right now; wait for it, then answer');
+          byPerson(run, { answer: words || undefined, next: next || undefined });
+        } finally { release(h); }
       }
     }
     await drive(id, { tell: ({ worker: w, role: by, done }) => console.error(done ? `  ${done.ok ? 'done' : done.why}` : `${by ?? 'step'}: ${w?.name ?? ''}`) });

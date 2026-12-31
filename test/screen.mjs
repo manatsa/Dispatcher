@@ -60,7 +60,7 @@ export async function open(agents, { width = 132, height = 38, fresh = true, at,
     const s = { sent: '' }; Object.assign(s, { done: show([], CLI, { env: { NO_COLOR: '1' }, folder: 'my-app', fresh, wide: at === 'home', here: folder, add() {}, find: () => [], hide() {}, io: { stdin, stdout }, ...more }), stdin,
       text: () => [...rows].sort((a, b) => a[0] - b[0]).map((r) => r[1]).join('\n'),
       size: (w, h) => { stdout.columns = w; stdout.rows = h; rows.clear(); heard.resize(); },
-      async until(what, ms = 9000) { const from = Date.now(); while (!what.test(s.text())) { if (Date.now() - from > ms) assert.fail(`never saw ${what} in\n${s.text()}`); await new Promise((r) => setTimeout(r, 20)); } },
+      async until(what, ms = 20000) { const from = Date.now(); while (!what.test(s.text())) { if (Date.now() - from > ms) assert.fail(`never saw ${what} in\n${s.text()}`); await new Promise((r) => setTimeout(r, 20)); } }, // a generous ceiling: until returns the moment the regex matches, so a higher cap only buys headroom under heavy parallel load, never slows a passing run
       async key(k) { s.keys = (s.keys ?? 0) + 1; stdin.write(k); await new Promise((r) => setTimeout(r, k === ESC ? 620 : 170)); },
       async type(words) { for (const c of words) { stdin.write(c); await new Promise((r) => setTimeout(r, 14)); } await new Promise((r) => setTimeout(r, 60)); } });
     screens.push(s);

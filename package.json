@@ -14,7 +14,7 @@
   "bin": { "dispatcher": "src/cli.mjs", "dispatch": "src/cli.mjs" },
   "files": ["src", "agents", "steps", "factories", "docs/factory.md", "docs/goals.md", "templates", "skills", ".claude-plugin", "STANDARD.md", "CHANGELOG.md"],
   "scripts": {
-    "test": "node --test",
+    "test": "node --test --test-concurrency=4",
     "check": "node src/cli.mjs check",
     "upkeep": "node scripts/upkeep.mjs"
   }
