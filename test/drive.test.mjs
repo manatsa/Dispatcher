@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf } from '../src/orchestrate.mjs';
+import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf, claimHeadroom } from '../src/orchestrate.mjs';
 import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
 import { load } from '../src/run.mjs';
@@ -284,6 +284,18 @@ test('capacityOf reads account headroom, and exempts a tool with no metered acco
   assert.equal(capacityOf(w, [row({ limits: [] })], now), 'unknown', 'signed in with no reading is unknown');
   assert.equal(capacityOf(w, [row({ limits: [{ main: true, used: 40 }], at: now - 7 * 3600 * 1000 })], now), 'unknown', 'a stale reading is unknown');
   assert.equal(capacityOf({ name: 'tool' }, [{ name: 'tool', can: false, state: 'in', limits: [], at: now }], now), 'exempt', 'a non-metered tool is exempt');
+});
+
+test('claimHeadroom keeps a reserve so concurrent jobs cannot all drain one account', () => {
+  rig(WRITE, REVIEW); // sets DISPATCHER_HOME
+  const q = path.join(process.env.DISPATCHER_HOME, 'queue');
+  fs.mkdirSync(q, { recursive: true });
+  const live = { pid: process.pid, host: os.hostname(), up: os.uptime() }; // a slot whose holder is this live process (not gone)
+  fs.writeFileSync(path.join(q, 'slot-0'), JSON.stringify({ id: 'a', account: 'acct', ...live })); // one other job already on 'acct'
+  fs.writeFileSync(path.join(q, 'slot-1'), JSON.stringify({ id: 'b', ...live })); // this job's slot, no account yet
+  assert.equal(claimHeadroom('b', 'acct', 85), false, '85% used + one other drawer must leave no room');
+  assert.equal(claimHeadroom('b', 'acct', 40), true, '40% used + one other drawer still has room');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(q, 'slot-1'), 'utf8')).account, 'acct', 'a successful claim records the account in the job slot');
 });
 
 test('a stub-worker (unmetered tool) job drives without a capacity opt-in', async () => {

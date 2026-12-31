@@ -303,13 +303,35 @@ export function capacityOf(worker, rows = accounts(), now = Date.now()) {
   if (mine.some((a) => fresh(a) || ['out', 'gone'].includes(a.state))) return 'full';
   return 'unknown';
 }
+const RESERVE = 15; // percent of an account to keep in reserve for each other job already drawing on it
+// Reserve headroom for this job on one account, under the scheduler lock so two jobs can't both take
+// the last of it. Counts other live slots already on that account; records the account in this job's
+// own slot (unslot frees it with the slot). Returns false when there isn't room for another drawer.
+export function claimHeadroom(id, account, used, cap = 64) {
+  return withSchedLock(() => {
+    let others = 0; let mine = -1;
+    for (let k = 0; k < cap; k += 1) { const rec = readJson(slotFile(k)); if (!rec) continue; if (rec.id === id) mine = k; else if (rec.account === account && !holderGone(rec)) others += 1; }
+    if (used + RESERVE * others >= FULL) return false;
+    if (mine >= 0) { const rec = readJson(slotFile(mine)); writeAtomic(slotFile(mine), { ...rec, account }); }
+    return true;
+  }, { tries: 20 });
+}
+
 // Why this worker may not run now on capacity grounds (permit seam — the worker is known).
 function capacityBlock(id, worker) {
   const v = capacityOf(worker);
-  if (v === 'exempt' || v === 'ok') { clearHold(id); return null; }
+  if (v === 'exempt') { clearHold(id); return null; }
   if (v === 'full') { setHold(id, `every account for "${worker.name}" is used up for now`); return 'used up for now'; }
-  if (manageOf(id)?.capacityOptIn) return null; // the person accepted running an agent whose usage can't be measured
-  return askPermission(id, worker, ['usage'], (w) => `"${w.name}"'s usage can't be measured. Run it anyway?`);
+  if (v === 'unknown') {
+    if (manageOf(id)?.capacityOptIn) return null; // the person accepted running an agent whose usage can't be measured
+    return askPermission(id, worker, ['usage'], (w) => `"${w.name}"'s usage can't be measured. Run it anyway?`);
+  }
+  // 'ok': a fresh reading with headroom — reserve a share of it so concurrent jobs don't all drain one account.
+  const mine = accountsFor(worker).filter((a) => worst(a) >= 0);
+  const best = mine.reduce((x, y) => (worst(y) < worst(x) ? y : x));
+  if (!claimHeadroom(id, best.name, worst(best))) { setHold(id, `other jobs are already using all of "${best.name}"'s headroom`); return 'no account headroom for now'; }
+  clearHold(id);
+  return null;
 }
 
 // A worker for a role, from the team the job was started with. Throws if that worker is not installed here.
