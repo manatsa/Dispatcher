@@ -264,6 +264,22 @@ test('a committed factory runs from HEAD, and an on-disk edit snapshots only the
   assert.equal(git(dir, 'rev-parse', 'HEAD'), head, 'HEAD untouched');
 });
 
+test('a committed secret under the factory, deleted on disk, does not fail the job start', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-home-'));
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: process.execPath, run: { builder: ['-e', BUILD, '{task}'], reviewer: ['-e', READ, '{task}'] } }] }));
+  const role = (m) => `---\nname: R\ndoes: works\n${m}---\n`;
+  const page = '---\nname: Page\ndoes: a\nstarts: b\ndone: c\n---\n## Write\n- By: writer\n- Next: read, when done\n## Read\n- By: editor\n- Next: publish, when fine\n## Publish\n- By: lead\n';
+  // Commit the factory AND a secret-looking file under it (the mistake the person is about to undo).
+  const dir = project({ 'AGENTS.md': '# x\n', 'factory/factory.json': '{"dispatcher":1,"name":"news"}', 'factory/roles/lead.md': role(''), 'factory/roles/writer.md': role('edits: yes\n'), 'factory/roles/editor.md': role('reviews: yes\n'), 'factory/workflows/page.md': page, 'factory/.env': 'TOKEN=secret\n' });
+  for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'one']]) spawnSync('git', ['-C', dir, ...a]);
+  fs.rmSync(path.join(dir, 'factory/.env')); // deleted on disk, deletion not committed
+  const out = spawnSync(process.execPath, [CLI, 'run', 'go', '--workflow', 'page'], { cwd: dir, encoding: 'utf8', env: { ...process.env, DISPATCHER_HOME: home } });
+  const id = fs.readdirSync(path.join(home, 'runs'))[0];
+  assert.ok(id, `the job must still start: ${out.stderr}`);
+  const base = JSON.parse(fs.readFileSync(path.join(home, 'runs', id, 'task.json'), 'utf8')).base;
+  assert.equal(spawnSync('git', ['-C', dir, 'cat-file', '-e', `${base}:factory/.env`]).status !== 0, true, 'the deleted secret stays out of the base');
+});
+
 test('the snapshot captures a gitignored setup path but holds back secrets under the factory', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-home-'));
   fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: process.execPath, run: { builder: ['-e', BUILD, '{task}'], reviewer: ['-e', READ, '{task}'] } }] }));

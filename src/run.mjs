@@ -296,7 +296,10 @@ function snapshot(root, head, add, force) {
   // NOT force: a gitignored file under the home (a private.txt the person keeps there) stays out of the
   // throwaway commit, branch and worktree. This base is throwaway, never the person's branch.
   if (present.length && git(root, ['add', ...(force ? ['-f'] : []), '--', ...present], { env, maxBuffer: 1 << 28 }).status !== 0) stop('Could not stage the setup files for the job');
-  const staged = (git(root, ['diff', '--cached', '--name-only', '-z'], { env }).stdout || '').split('\0').filter(Boolean);
+  // --diff-filter=AMRCT: only paths present in the index (added/modified/renamed/copied/type-changed),
+  // never a staged deletion. A deleted secret is already out of the index, so it needs no rm — and an
+  // rm of an already-gone path returns nonzero, which would wrongly fail the whole job.
+  const staged = (git(root, ['diff', '--cached', '--name-only', '--diff-filter=AMRCT', '-z'], { env }).stdout || '').split('\0').filter(Boolean);
   const secret = staged.filter(looksSecret);
   if (secret.length && git(root, ['rm', '--cached', '-q', '--', ...secret], { env }).status !== 0) stop('Could not hold a secret-looking file out of the job snapshot');
   const tree = git(root, ['write-tree'], { env });
