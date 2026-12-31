@@ -267,11 +267,11 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('workflows', gated(async (f) => (await engine('flow.mjs')).workflowsOf(f)));
   ipcMain.handle('start-managed', gated(async (f, _e, opts) => {
-    const { task, workflow, does, goal, budget, guard } = opts ?? {};
+    const { task, workflow, does, goal, budget, guard, capacityOptIn } = opts ?? {};
     if (typeof task !== 'string' || typeof workflow !== 'string' || !does || typeof does !== 'object') throw new Error('task, workflow and does are required');
     const classes = (v) => { const a = Array.isArray(v) ? v : []; if (a.length > 12 || a.some((c) => typeof c !== 'string' || !/^[a-z][a-z-]{0,20}$/.test(c))) throw new Error('a guardrail class must be 1–21 lowercase letters or hyphens'); return a; };
     const guardrails = guard && typeof guard === 'object' ? { deny: classes(guard.deny), ask: classes(guard.ask) } : null;
-    const r = (await orch()).startManaged(f, task.slice(0, 4000), { workflow, does, goal: typeof goal === 'string' ? goal : undefined, budget: budget && typeof budget === 'object' ? budget : {}, guard: guardrails });
+    const r = (await orch()).startManaged(f, task.slice(0, 4000), { workflow, does, goal: typeof goal === 'string' ? goal : undefined, budget: budget && typeof budget === 'object' ? budget : {}, guard: guardrails, capacityOptIn: !!capacityOptIn });
     driveTick();
     return r;
   }));
@@ -292,7 +292,8 @@ let quitting = false;
 app.on('before-quit', (e) => {
   clearInterval(driveTimer);
   const o = mod.get('orchestrate.mjs'); // already loaded if any managed worker ever started
-  if (!o || quitting) return;
+  if (!o) return;
+  if (quitting) { e.preventDefault(); return; } // a second Cmd+Q during the hold must NOT quit early — keep holding so the escalation timer lives
   let live = 0; try { o.stopWorkers(); live = o.survivors().length; } catch { return; }
   if (!live) return;
   e.preventDefault(); quitting = true;

@@ -273,6 +273,7 @@ function NewJob({ onClose }) {
   const [steps, setSteps] = useState('');
   const [deny, setDeny] = useState('');
   const [ask, setAsk] = useState('');
+  const [optIn, setOptIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
 
@@ -295,7 +296,7 @@ function NewJob({ onClose }) {
       const budget = steps.trim() && Number(steps) > 0 ? { steps: Number(steps) } : {};
       const classes = (s) => s.split(',').map((c) => c.trim().toLowerCase()).filter(Boolean);
       const guard = deny.trim() || ask.trim() ? { deny: classes(deny), ask: classes(ask) } : null;
-      await api.startManaged(folder, { task: task.trim(), workflow: wf, does, goal: goal.trim(), budget, guard });
+      await api.startManaged(folder, { task: task.trim(), workflow: wf, does, goal: goal.trim(), budget, guard, capacityOptIn: optIn });
       onClose();
     } catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
   };
@@ -327,6 +328,7 @@ function NewJob({ onClose }) {
               <label>Step budget <span className="muted">(optional)</span><input value={steps} onChange={(e) => setSteps(e.target.value.replace(/\D/g, ''))} placeholder="e.g. 20" /></label>
               <label>Never allow <span className="muted">(comma-separated, e.g. push, delete)</span><input value={deny} onChange={(e) => setDeny(e.target.value)} placeholder="optional" /></label>
               <label>Ask me first <span className="muted">(e.g. spend, network)</span><input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="optional" /></label>
+              <label className="check"><input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} /> Run even when an agent's usage can't be measured</label>
               <button className="pick" disabled={!ready || busy} onClick={start}>{busy ? 'Starting…' : 'Start it driving'}</button>
             </>
           )}

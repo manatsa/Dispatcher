@@ -192,6 +192,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .newjob-head button { border: none; background: none; color: var(--muted); font-size: 16px; padding: 0 4px; }
 .newjob-head button:hover { color: var(--text); }
 .newjob label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.newjob label.check { flex-direction: row; align-items: center; gap: 8px; }
+.newjob label.check input { width: auto; }
 .newjob input, .newjob select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font: inherit; }
 .newjob input:focus, .newjob select:focus { outline: none; border-color: var(--pink); }
 

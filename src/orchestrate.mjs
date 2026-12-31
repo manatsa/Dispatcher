@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { home, alive, lives, load, workers, start, stopRun } from './run.mjs';
 import { follow, flowOf } from './flow.mjs';
 import { AGENTS } from './agents.mjs';
+import { accounts, worst, FULL } from './accounts.mjs';
 
 const LEASE = 30_000; // an owner must renew within this, or a dead one may be taken over
 const STALE_LOCK = 20_000; // a scheduler lock whose holder is gone this long is broken open
@@ -91,7 +92,9 @@ export function admit(id, cap) {
     for (let k = 0; k < cap; k += 1) {
       const rec = readJson(slotFile(k));
       if (rec && rec.id === id) return true; // already holds a slot
-      if (!rec || holderGone(rec)) { if (free < 0) free = k; }
+      // A slot is free when empty, or when its owner is gone AND that job's worker is verified stopped —
+      // a dead owner can leave a worker still running, and its slot stays reserved until that worker ends.
+      if (!rec || (holderGone(rec) && runnersOf(rec.id).length === 0)) { if (free < 0) free = k; }
     }
     if (free < 0) return false;
     writeAtomic(slotFile(free), { id, ...me() });
@@ -132,7 +135,7 @@ const runnersOf = (id) => {
 export function stopWorkers(only = null) {
   const hit = [];
   for (const id of only ? [only] : managedIds()) for (const r of runnersOf(id)) {
-    writeAtomic(dir('runs', id, `${r.n}.stop`), { at: new Date().toISOString(), ...me() }); // record the INTENT to stop before signalling, so step() knows this was deliberate however the worker exits
+    try { writeAtomic(dir('runs', id, `${r.n}.stop`), { at: new Date().toISOString(), ...me() }); } catch { /* the kill still matters more than the marker */ } // record the INTENT to stop before signalling, so step() knows this was deliberate however the worker exits
     stopRun(r.wpid, { group: true, began: r.began, up: r.up }); // pass the start facts so a reused pid is not killed (matters on Windows, where the group kill has no age guard)
     hit.push(id);
   }
@@ -211,10 +214,20 @@ export function budgetBlock(run, m) {
   return null;
 }
 
+// ---- a short, self-clearing hold the owner sets when a worker's account is used up for now ----
+// Read by id alone, so the board (which has only the card model) and the loop (which has the run)
+// both see it; it expires on its own, so a recovered account is driven again without an answer.
+const holdFile = (id) => dir('runs', id, 'hold.json');
+export const holdOf = (id) => { const h = readJson(holdFile(id)); return h && Date.now() < (h.until ?? 0) ? h.why : null; };
+const setHold = (id, why, mins = 5) => writeAtomic(holdFile(id), { why, until: Date.now() + mins * 60_000 });
+const clearHold = (id) => { if (fs.existsSync(holdFile(id)) && holdOf(id)) writeAtomic(holdFile(id), { why: '', until: 0 }); }; // expire it (not a delete, to keep the fs-write ban simple)
+
 // Why the loop may not take another step right now — pure, so it is read the same way on screen and in the loop.
 export function blockReason(id, run) {
   if (latched()) return 'killed';
   if (isManaged(id) && manageOf(id) === null) return 'the job overlay is unreadable'; // present but unparsable: block rather than run unbounded and unguarded
+  const held = holdOf(id);
+  if (held) return held;
   const c = control(id);
   if (c.stop) return 'stopped';
   if (c.paused) return 'paused';
@@ -249,19 +262,54 @@ export function guardCheck(id, worker) {
     raise(id, { kind: 'stuck', text: `"${worker.name}" can't be kept from: ${refuse.join(', ')}. Drop these from the guardrails, or use a worker that can be, then revive.` });
     return 'refused';
   }
-  const rev = manageOf(id)?.revision ?? 0; // an answer counts only at the revision it was given at, so changing the guardrails re-asks
-  const grantRe = /^(grant|allow|yes)/i;
-  const revivedAt = control(id).revivedAt; // a denial from before the last revive is superseded: ask again
-  const perms = requests(id, { all: true }).filter((r) => r.kind === 'permission' && r.revision === rev && r.worker === worker.name); // a grant/denial is bound to the one worker it was about, so one agent's yes never licenses another
+  const ask = (guard.ask ?? []).filter((c) => mayDo(c) && !enforce.has(c));
+  return askPermission(id, worker, ask, (w, cs) => `Let "${w.name}" ${cs.join(', ')}?`);
+}
+
+const grantRe = /^(grant|allow|yes)/i;
+// Raise or await a worker-scoped permission for a set of classes. One tested grant/deny/revive path,
+// shared by guardrail 'ask' classes and by unknown-capacity. A grant/denial is bound to {revision,
+// worker}, so one agent's yes never licenses another and changing the overlay re-asks; a denial from
+// before the last revive is superseded. Returns null (all granted), 'waiting on you', or 'stopped'.
+function askPermission(id, worker, classes, phrase) {
+  if (!classes.length) return null;
+  const rev = manageOf(id)?.revision ?? 0;
+  const revivedAt = control(id).revivedAt;
+  const perms = requests(id, { all: true }).filter((r) => r.kind === 'permission' && r.revision === rev && r.worker === worker.name);
   const granted = new Set(perms.filter((r) => grantRe.test(r.decision ?? '')).flatMap((r) => r.classes ?? []));
-  const ask = (guard.ask ?? []).filter((c) => mayDo(c) && !enforce.has(c) && !granted.has(c));
-  if (ask.length) {
-    const denied = perms.some((r) => r.decision && !grantRe.test(r.decision) && (r.classes ?? []).some((c) => ask.includes(c)) && (!revivedAt || (r.resolvedAt ?? '') > revivedAt));
-    if (denied) { setControl(id, { stop: true }); return 'stopped'; } // a person said no: stop the job so the board shows it and the driver does not re-drive it
-    raise(id, { kind: 'permission', step: null, worker: worker.name, text: `Let "${worker.name}" ${ask.join(', ')}?`, options: ['grant', 'deny'], classes: ask });
-    return 'waiting on you';
-  }
-  return null;
+  const need = classes.filter((c) => !granted.has(c));
+  if (!need.length) return null;
+  const denied = perms.some((r) => r.decision && !grantRe.test(r.decision) && (r.classes ?? []).some((c) => need.includes(c)) && (!revivedAt || (r.resolvedAt ?? '') > revivedAt));
+  if (denied) { setControl(id, { stop: true }); return 'stopped'; } // a person said no: stop the job so the board shows it and the driver does not re-drive it
+  raise(id, { kind: 'permission', step: null, worker: worker.name, text: phrase(worker, need), options: ['grant', 'deny'], classes: need });
+  return 'waiting on you';
+}
+
+// ---- account-capacity admission: don't drain an agent whose plan is empty or unmeasured ----
+// A worker's account rows: the one named for the worker (accounts() is built from workers()), else any
+// for its agent. Only rows that meter an LLM account (`can`) matter — a plain command tool drains none.
+export function accountsFor(worker, rows = accounts()) {
+  const named = rows.filter((a) => a.name === worker.name);
+  return (named.length ? named : worker.agent ? rows.filter((a) => a.agent === worker.agent) : []).filter((a) => a.can);
+}
+const CAP_FRESH = 6 * 60 * 60 * 1000;
+// 'exempt' (no metered account — a plain tool), 'ok' (a fresh reading with headroom), 'full' (fresh or
+// definitive, none has room), or 'unknown' (only stale/asking readings — blocked unless opted in).
+export function capacityOf(worker, rows = accounts(), now = Date.now()) {
+  const mine = accountsFor(worker, rows);
+  if (!mine.length) return 'exempt';
+  const fresh = (a) => worst(a) >= 0 && Number.isFinite(a.at) && now - a.at < CAP_FRESH && !['out', 'gone', 'late'].includes(a.state);
+  if (mine.some((a) => fresh(a) && worst(a) < FULL)) return 'ok';
+  if (mine.some((a) => fresh(a) || ['out', 'gone'].includes(a.state))) return 'full';
+  return 'unknown';
+}
+// Why this worker may not run now on capacity grounds (permit seam — the worker is known).
+function capacityBlock(id, worker) {
+  const v = capacityOf(worker);
+  if (v === 'exempt' || v === 'ok') { clearHold(id); return null; }
+  if (v === 'full') { setHold(id, `every account for "${worker.name}" is used up for now`); return 'used up for now'; }
+  if (manageOf(id)?.capacityOptIn) return null; // the person accepted running an agent whose usage can't be measured
+  return askPermission(id, worker, ['usage'], (w) => `"${w.name}"'s usage can't be measured. Run it anyway?`);
 }
 
 // A worker for a role, from the team the job was started with. Throws if that worker is not installed here.
@@ -300,7 +348,7 @@ export function unenforceableDeny(top, does, guard) {
   return guard.deny.filter((c) => chosen.some((w) => !(w.enforce ?? []).includes(c)));
 }
 
-export function startManaged(top, task, { workflow, does, goal, budget, cap = 4, guard = null }) {
+export function startManaged(top, task, { workflow, does, goal, budget, cap = 4, guard = null, capacityOptIn = false }) {
   const flow = flowOf(top, workflow);
   // Fail fast: a "never allow" guardrail no assigned worker can be kept from would make a job that can
   // never take a step. Refuse to create it, rather than create a job that is stuck from birth.
@@ -309,15 +357,15 @@ export function startManaged(top, task, { workflow, does, goal, budget, cap = 4,
   const job = start(top, task, { flow, does });
   const h = acquire(job.id);
   const mode = new Set(Object.values(does ?? {}).filter(Boolean)).size >= 2 ? 'group' : 'workflow'; // 2+ agents sharing one worktree is a group; they take turns, which the single owner already serialises
-  try { setManage(h, { goal: goal || task, budget: withBudget(budget), guard, caps: { cap }, mode, createdBy: 'desktop' }); } finally { release(h); }
+  try { setManage(h, { goal: goal || task, budget: withBudget(budget), guard, caps: { cap }, mode, capacityOptIn: !!capacityOptIn, createdBy: 'desktop' }); } finally { release(h); }
   return { id: job.id, work: job.work };
 }
 
 // Turn an existing workflow job into a self-driving one, or change its goal/budget/guardrails.
-export function adopt(id, { goal, budget, cap = 4, guard }) {
+export function adopt(id, { goal, budget, cap = 4, guard, capacityOptIn }) {
   if (guard !== undefined) { const job = load(id); const gaps = unenforceableDeny(job.project, job.does, guard); if (gaps.length) throw new Error(`No assigned worker can be kept from: ${gaps.join(', ')}. Use "ask me first" instead, or a worker that can be sandboxed.`); }
   const h = acquire(id);
-  try { return setManage(h, { goal, budget: withBudget(budget), ...(guard === undefined ? {} : { guard }), caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); }
+  try { return setManage(h, { goal, budget: withBudget(budget), ...(guard === undefined ? {} : { guard }), ...(capacityOptIn === undefined ? {} : { capacityOptIn: !!capacityOptIn }), caps: { cap }, mode: 'workflow', createdBy: 'desktop' }); }
   finally { release(h); }
 }
 
@@ -339,7 +387,7 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
       pick: picker,
       tell,
       owner: h.gen, // only this owner may step a managed job; the guard in step() enforces it
-      permit: (worker) => guardCheck(id, worker), // refuse or ask on the job's guardrails before the worker runs
+      permit: (worker) => guardCheck(id, worker) ?? capacityBlock(id, worker), // guardrails first, then account capacity, before the worker runs
       capMinutes: (run) => { const b = manageOf(id)?.budget; return b?.minutes ? Math.max(1, b.minutes - run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60) : undefined; },
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),
     });

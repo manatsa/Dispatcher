@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise } from '../src/orchestrate.mjs';
+import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf } from '../src/orchestrate.mjs';
 import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
 import { load } from '../src/run.mjs';
@@ -272,6 +272,25 @@ test('reviving a job supersedes an earlier denial, so it asks again instead of r
   assert.equal(guardCheck(id, { name: 'w', can: ['spend'] }), 'stopped', 'a denial stops the job');
   reviveJob(id);
   assert.equal(guardCheck(id, { name: 'w', can: ['spend'] }), 'waiting on you', 'after revive the old denial is superseded and it asks again');
+});
+
+test('capacityOf reads account headroom, and exempts a tool with no metered account', () => {
+  const now = Date.now();
+  const w = { name: 'claude', agent: 'claude' };
+  const row = (o) => ({ name: 'claude', agent: 'claude', can: true, state: 'in', limits: [], at: now, ...o });
+  assert.equal(capacityOf(w, [row({ limits: [{ main: true, used: 40 }] })], now), 'ok', 'fresh headroom is ok');
+  assert.equal(capacityOf(w, [row({ limits: [{ main: true, used: 99 }] })], now), 'full', 'a near-full account is full');
+  assert.equal(capacityOf(w, [row({ state: 'out' })], now), 'full', 'an out account is full');
+  assert.equal(capacityOf(w, [row({ limits: [] })], now), 'unknown', 'signed in with no reading is unknown');
+  assert.equal(capacityOf(w, [row({ limits: [{ main: true, used: 40 }], at: now - 7 * 3600 * 1000 })], now), 'unknown', 'a stale reading is unknown');
+  assert.equal(capacityOf({ name: 'tool' }, [{ name: 'tool', can: false, state: 'in', limits: [], at: now }], now), 'exempt', 'a non-metered tool is exempt');
+});
+
+test('a stub-worker (unmetered tool) job drives without a capacity opt-in', async () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'p', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  const r = await drive(id);
+  assert.ok(/Publish/.test(r.stop ?? ''), `an exempt-capacity job should run to the gate: ${JSON.stringify(r)}`);
 });
 
 test('a missing worker becomes an attention card, not a silent retry loop', async () => {

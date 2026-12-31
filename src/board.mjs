@@ -21,10 +21,10 @@ function card(t) {
   const managed = isManaged(o.id);
   const members = t.does ? [...new Set(Object.values(t.does).filter(Boolean))] : []; // the agents the job collaborates with, from the team it started with
   const drivable = managed || !!t.flow; // a workflow job can self-drive; a plain build/review cannot
-  // A managed job whose last step was stopped by a person or the kill switch (not a genuine failure)
-  // is retryable, so for the card it reads as paused, not failed. The CLI keeps the real 'failed'.
-  const lastStopped = !!o.steps.at(-1)?.stopped;
-  const base = drivable && o.state === 'failed' && lastStopped ? 'paused' : o.state;
+  // A managed job whose state-deciding step was stopped by a person or the kill switch (not a genuine
+  // failure) is retryable, so for the card it reads as paused, not failed. Only managed jobs: an
+  // unmanaged CLI job keeps the real 'failed'. o.stopped is from the same step taskOf derived state from.
+  const base = managed && o.state === 'failed' && o.stopped ? 'paused' : o.state;
   let state = base;
   let label = LABEL[base] ?? base;
   let color = COLOR[base] ?? 'slate';
@@ -45,6 +45,7 @@ function card(t) {
     else if (c.paused) { state = 'paused'; label = 'Paused'; color = 'blue'; update = 'Paused. Resume to go on.'; }
     else if (base === 'end') { state = 'end'; label = m?.goal ? 'Goal reached — your sign-off' : 'Done'; color = 'teal'; attention = !!m?.goal; }
     else if (driving) { label = 'Driving itself'; color = 'green'; }
+    else if (blockReason(o.id, o)) { state = 'paused'; label = 'Held'; color = 'blue'; update = h(blockReason(o.id, o)); } // budget reached, or an account used up / unmeasured — say which, not a bare "Queued"
     else if (['new', 'paused', 'done'].includes(base)) { label = 'Queued'; color = 'slate'; update = m?.goal ? `Goal: ${h(m.goal).slice(0, 160)}` : update; }
   }
 
