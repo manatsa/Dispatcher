@@ -106,7 +106,7 @@ function LookView({ folder }) {
   );
 }
 
-function RunView({ folder }) {
+function RunView({ folder, jobId }) {
   const [agents, setAgents] = useState(null);
   const [run, setRun] = useState(null);
   const [error, setError] = useState(null);
@@ -116,13 +116,13 @@ function RunView({ folder }) {
 
   async function start(agentId) {
     setError(null);
-    try { setRun(await api.runStart(folder, agentId)); } catch (e) { setError(String(e.message ?? e)); }
+    try { setRun(await api.runJob(jobId, agentId)); } catch (e) { setError(String(e.message ?? e)); }
   }
 
   useEffect(() => {
     if (!run || !host.current) return;
     const css = getComputedStyle(document.documentElement);
-    const term = new Terminal({ convertEol: false, fontSize: 13, fontFamily: 'Menlo, monospace', theme: { background: css.getPropertyValue('--bg').trim() || '#0f1511', foreground: css.getPropertyValue('--text').trim() || '#e9f3ec' } });
+    const term = new Terminal({ convertEol: false, fontSize: 12, fontFamily: 'Menlo, monospace', theme: { background: css.getPropertyValue('--bg').trim() || '#0f1511', foreground: css.getPropertyValue('--text').trim() || '#e9f3ec' } });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host.current);
@@ -148,7 +148,7 @@ function RunView({ folder }) {
   return (
     <div className="run-pick">
       {error && <p className="error">{error}</p>}
-      <p className="muted">Start an agent in this job's project folder — not the job's own working copy. It runs in its own terminal, right here. Only the agent you pick starts, and only now.</p>
+      <p className="muted">Start an agent inside this job's own working copy. The job is held for the whole session — it takes no step, and can't be revived or re-budgeted, until the session ends. Only the agent you pick starts, and only now.</p>
       {!agents ? <p className="muted">…</p> : (
         <ul className="agent-list">
           {agents.map((a) => (
@@ -226,7 +226,7 @@ function AccountsView() {
 const TABS = [
   ['dashboard', 'Dashboard'],
   ['look', 'Look', (f) => <LookView folder={f} />],
-  ['run', 'Run', (f) => <RunView folder={f} />],
+  ['run', 'Run', (f, jobId) => <RunView folder={f} jobId={jobId} />],
   ['pace', 'Pace', (f) => <PaceView folder={f} />],
   ['goals', 'Goals', (f) => <GoalsView folder={f} />],
   ['accounts', 'Accounts', () => <AccountsView />],
@@ -260,8 +260,9 @@ export default function App() {
   let body;
   if (tab === 'dashboard') body = <Dashboard onSelect={onSelect} />;
   else if (needsJob && !folder) body = <p className="muted empty">Open a job on the Dashboard to inspect its project.</p>;
-  // key={folder} resets each view's error and session state when the selected job changes.
-  else body = <React.Fragment key={folder ?? 'none'}>{TABS.find(([id]) => id === tab)[2](folder)}</React.Fragment>;
+  // key={sel.id} resets each view's error and session state when the selected job changes — by job,
+  // not by folder, since two jobs can share one project folder.
+  else body = <React.Fragment key={sel?.id ?? 'none'}>{TABS.find(([id]) => id === tab)[2](folder, sel?.id)}</React.Fragment>;
 
   return (
     <div className="app">

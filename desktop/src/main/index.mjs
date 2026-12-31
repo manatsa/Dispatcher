@@ -6,6 +6,7 @@ import pty from 'node-pty';
 import { asFolder } from './lib.mjs';
 import { readPrefs, setPref } from './prefs.mjs';
 import { classify, commit, commitPlan, initRepo, jobFolder } from './readiness.mjs';
+import { takeOver } from './handoff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -47,10 +48,19 @@ function killRun(id) {
   const r = runs.get(id);
   if (!r) return;
   clearTimeout(r.timer);
+  clearInterval(r.lease);
+  // onExit (below) releases the job's owner lock and deletes the entry. Escalate to SIGKILL if the first
+  // signal is ignored, so an agent can't hold the lock — and so the job — forever. Gate on the exit flag
+  // onExit sets, not on the pid, to avoid signalling a reused pid.
   try { r.proc.kill(); } catch {}
-  runs.delete(id);
+  try { setTimeout(() => { if (!r.exited) { try { r.proc.kill('SIGKILL'); } catch {} } }, 2500).unref?.(); } catch {}
 }
 function killAllRuns() { for (const id of [...runs.keys()]) killRun(id); }
+// A job id's live interactive sessions (run ids), and the main-enforced block the Run handoff needs:
+// while a session holds a job, the driver can't drive it (it owns the lock), so revive/retry/resume/
+// re-budget must wait too, or they would queue work the held checkout can't safely take.
+const sessionsOf = (jid) => [...runs.entries()].filter(([, r]) => r.jobId === jid).map(([rid]) => rid);
+const refuseIfSession = (jid) => { if (sessionsOf(jid).length) throw new Error('This job has an open interactive session. Close it before you drive, revive or re-budget the job.'); };
 
 // The background driver: every few seconds, advance each self-driving (managed) job that nothing
 // is holding. drive() owns the job while it runs and stops at a block, so this never double-drives.
@@ -221,34 +231,44 @@ app.whenReady().then(() => {
     return withPresets(workers(AGENTS, f)).map((w) => ({ name: w.name, label: w.name === w.agent ? pretty[w.agent] ?? w.name : w.name }));
   }));
 
-  // Start an interactive agent session in a PTY. Explicit user action only (a click in the UI).
-  ipcMain.handle('run-start', gated(async (f, _unused, agentId) => {
+  // Open an interactive agent session inside a job's own `work` checkout, under the exclusive handoff
+  // (see handoff.mjs). Takes the job id — not a folder — and holds the job's owner lock for the whole
+  // session, so the driver runs no worker in the same checkout. Explicit user action only (a UI click).
+  ipcMain.handle('run-job', async (_e, jid, agentId) => {
+    if (typeof jid !== 'string' || !/^[\w.-]{1,120}$/.test(jid)) throw new Error('bad job id');
     if (typeof agentId !== 'string') throw new Error('agentId must be a string');
     const { AGENTS } = await engine('agents.mjs');
-    const { whereIs, apart } = await engine('run.mjs');
+    const { whereIs, apart, pushless, load } = await engine('run.mjs');
+    const orch = await engine('orchestrate.mjs');
     const { redactor } = await engine('keys.mjs');
     const agent = AGENTS.find((a) => a.id === agentId);
     if (!agent) throw new Error('unknown agent');
-    const command = whereIs(agent, f);
-    if (!command) throw new Error(`${agent.command} is not installed`);
-    const env = apart(process.env);
-    const proc = pty.spawn(command, [], { name: 'xterm-256color', cols: 100, rows: 30, cwd: f, env });
-    const id = nextRun++;
-    const san = redactor();
-    const entry = { proc, san, timer: null };
-    runs.set(id, entry);
-    const send = (text) => { if (text && mainWindow) mainWindow.webContents.send('run-data', { id, text }); };
-    // A prompt with no trailing newline is held by the redactor; drain it once the stream goes quiet.
-    const kickDrain = () => { clearTimeout(entry.timer); entry.timer = setTimeout(() => send(san.drain()), 30); };
-    proc.onData((d) => { send(san.push(d)); kickDrain(); });
-    proc.onExit(({ exitCode }) => {
-      clearTimeout(entry.timer);
-      send(san.flush());
-      if (mainWindow) mainWindow.webContents.send('run-exit', { id, code: exitCode });
-      runs.delete(id);
-    });
-    return { id, command };
-  }));
+    const { work, handle } = takeOver(jid, { acquire: orch.acquire, release: orch.release, load });
+    try {
+      const command = whereIs(agent, work);
+      if (!command) throw new Error(`${agent.command} is not installed`);
+      const env = pushless(apart(process.env), work);
+      const proc = pty.spawn(command, [], { name: 'xterm-256color', cols: 100, rows: 30, cwd: work, env });
+      const id = nextRun++;
+      const san = redactor();
+      const lease = setInterval(() => { try { orch.renew(handle); } catch {} }, 10_000);
+      const entry = { proc, san, timer: null, jobId: jid, lock: handle, lease, exited: false };
+      runs.set(id, entry);
+      const send = (text) => { if (text && mainWindow) mainWindow.webContents.send('run-data', { id, text }); };
+      const kickDrain = () => { clearTimeout(entry.timer); entry.timer = setTimeout(() => send(san.drain()), 30); };
+      proc.onData((d) => { send(san.push(d)); kickDrain(); });
+      proc.onExit(({ exitCode }) => {
+        entry.exited = true;
+        clearTimeout(entry.timer); clearInterval(lease);
+        try { orch.release(handle); } catch { /* a reclaimer already took it */ }
+        send(san.flush());
+        if (mainWindow) mainWindow.webContents.send('run-exit', { id, code: exitCode });
+        runs.delete(id);
+        driveTick(); // the job is free again — let the driver pick it up
+      });
+      return { id, command };
+    } catch (e) { try { orch.release(handle); } catch { /* */ } throw e; } // never leave the lock held on a failed start
+  });
 
   // Accounts the person added (read-only; lives in the Dispatcher home, not a project).
   ipcMain.handle('accounts', async () => {
@@ -281,13 +301,15 @@ app.whenReady().then(() => {
   const jobId = (id) => { if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(id)) throw new Error('bad job id'); return id; }; // same shape as the engine's run id; no '.', so no path traversal
   const orch = () => engine('orchestrate.mjs');
   ipcMain.handle('job-pause', async (_e, id) => { (await orch()).pauseJob(jobId(id)); return { ok: true }; });
-  ipcMain.handle('job-resume', async (_e, id) => { (await orch()).resumeJob(jobId(id)); driveTick(); return { ok: true }; });
-  ipcMain.handle('job-kill', async (_e, id) => { (await orch()).killJob(jobId(id)); return { ok: true }; });
-  ipcMain.handle('job-revive', async (_e, id) => { (await orch()).reviveJob(jobId(id)); driveTick(); return { ok: true }; });
-  ipcMain.handle('job-retry', async (_e, id) => { (await orch()).retryJob(jobId(id)); driveTick(); return { ok: true }; });
-  ipcMain.handle('job-rebudget', async (_e, id, budget) => { (await orch()).reBudget(jobId(id), budget); driveTick(); return { ok: true }; });
-  ipcMain.handle('job-handover', async (_e, id, worker) => { const o = await orch(); const moved = o.handover(jobId(id), worker); if (moved) { try { o.retryJob(jobId(id)); } catch { /* a held (not failed) job has no step to retry; the next tick picks the new seat up */ } } driveTick(); return { ok: !!moved, moved }; });
-  ipcMain.handle('stop-all', async () => { (await orch()).latch('stopped from the dashboard'); return { ok: true }; });
+  ipcMain.handle('job-resume', async (_e, id) => { const jid = jobId(id); refuseIfSession(jid); (await orch()).resumeJob(jid); driveTick(); return { ok: true }; });
+  // Stopping the job also ends any interactive session on it (which frees its owner lock on exit).
+  ipcMain.handle('job-kill', async (_e, id) => { const jid = jobId(id); for (const rid of sessionsOf(jid)) killRun(rid); (await orch()).killJob(jid); return { ok: true }; });
+  ipcMain.handle('job-revive', async (_e, id) => { const jid = jobId(id); refuseIfSession(jid); (await orch()).reviveJob(jid); driveTick(); return { ok: true }; });
+  ipcMain.handle('job-retry', async (_e, id) => { const jid = jobId(id); refuseIfSession(jid); (await orch()).retryJob(jid); driveTick(); return { ok: true }; });
+  ipcMain.handle('job-rebudget', async (_e, id, budget) => { const jid = jobId(id); refuseIfSession(jid); (await orch()).reBudget(jid, budget); driveTick(); return { ok: true }; });
+  ipcMain.handle('job-handover', async (_e, id, worker) => { const jid = jobId(id); refuseIfSession(jid); const o = await orch(); const moved = o.handover(jid, worker); if (moved) { try { o.retryJob(jid); } catch { /* a held (not failed) job has no step to retry; the next tick picks the new seat up */ } } driveTick(); return { ok: !!moved, moved }; });
+  // The kill switch stops every job, interactive sessions included (each frees its job's lock on exit).
+  ipcMain.handle('stop-all', async () => { killAllRuns(); (await orch()).latch('stopped from the dashboard'); return { ok: true }; });
   ipcMain.handle('resume-all', async () => { (await orch()).clearStop(); driveTick(); return { ok: true }; });
   ipcMain.handle('job-answer', async (_e, id, reqId, decision, revision) => {
     jobId(id);
@@ -306,7 +328,8 @@ app.whenReady().then(() => {
     return { ok: true };
   });
   ipcMain.handle('job-adopt', async (_e, id, goal, budget) => {
-    const m = (await orch()).adopt(jobId(id), { goal: typeof goal === 'string' ? goal.slice(0, 2000) : '', budget: budget && typeof budget === 'object' ? budget : {} });
+    const jid = jobId(id); refuseIfSession(jid);
+    const m = (await orch()).adopt(jid, { goal: typeof goal === 'string' ? goal.slice(0, 2000) : '', budget: budget && typeof budget === 'object' ? budget : {} });
     driveTick();
     return m;
   });
@@ -338,6 +361,7 @@ let quitting = false;
 let mayQuit = false; // set once the workers are gone (or the wait ran out): then the poll's own app.quit() is let through
 app.on('before-quit', (e) => {
   clearInterval(driveTimer);
+  killAllRuns(); // end interactive sessions too, so no agent is orphaned (their locks free on exit, or on reclaim once this pid is gone)
   const o = mod.get('orchestrate.mjs'); // already loaded if any managed worker ever started
   if (!o || mayQuit) return;
   if (quitting) { e.preventDefault(); return; } // a second Cmd+Q DURING the hold must not quit early — keep holding so the escalation timer lives

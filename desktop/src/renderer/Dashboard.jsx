@@ -264,7 +264,7 @@ export default function Dashboard({ onSelect } = {}) {
       {err && <p className="error">{err}</p>}
       {!jobs && <p className="muted">…</p>}
       {jobs && jobs.length === 0 && (
-        <p className="muted empty">No tracked jobs yet. Start one with <b>+ New job</b>, or with <code>dispatcher run --workflow &lt;name&gt;</code> in a project. The Run tab's sessions are ad-hoc and are not tracked jobs.</p>
+        <p className="muted empty">No tracked jobs yet. Start one with <b>+ New job</b>, or with <code>dispatcher run --workflow &lt;name&gt;</code> in a project. Open a job to inspect it, or start an agent in its working copy from its Run tab.</p>
       )}
       <div className={`board ${view}`} ref={host}>
         {order.map((job) => (
