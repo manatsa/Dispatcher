@@ -21,6 +21,14 @@ How Codex does what [the standard](../STANDARD.md) asks. Checked against https:/
 - Its sandbox lets no program open a port while network access is off, which is the default (seen on 2026-12-24: `listen EPERM`). A check that
   starts a server fails there, and that says nothing about the project. Put it under "Waiting on you": they can let that one command run outside the sandbox.
   Never make the check skip that part, and never switch network access on without their yes.
+- Network is governed by the sandbox itself, enforced by Seatbelt on macOS and bubblewrap on Linux/WSL2 (learn.chatgpt.com/docs/sandboxing,
+  seen on 2026-12-31). `sandbox_mode` is one of `read-only`, `workspace-write` or `danger-full-access`; the reviewer run above uses `read-only`,
+  which allows no network. Inside `workspace-write`, outbound network is controlled by `sandbox_workspace_write.network_access` (a boolean:
+  "Allow outbound network access inside the workspace-write sandbox"), and `danger-full-access` removes the boundary. There is no `--network`
+  CLI flag — it is a config key — and the pages do not state the `network_access` default in writing, so a `deny: network` guardrail would have
+  to pin `read-only`, or write `network_access = false`, per step; it is not yet wired into `enforce`, so for now network stays an "ask me first"
+  class, not a "never allow" one. No `codex sandbox` or `codex debug` subcommand that runs a command under the sandbox without a model call was
+  found on these pages.
 
 ## What the audit reads
 
