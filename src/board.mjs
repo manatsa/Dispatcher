@@ -5,12 +5,34 @@ import path from 'node:path';
 import { home, load, alive, chunk } from './run.mjs';
 import { taskOf, WORDS as LABEL } from './tasks.mjs';
 import { clean, cleanLines } from './keys.mjs';
+import { signOf } from './pulse.mjs';
 import { isManaged, manageOf, control, requests, ownerOf, latched, blockReason, budgetBlock, retryable, doesFor, lastHandover } from './orchestrate.mjs';
 
 // One word per state, and the colour family a card wears. Kept here, not in the engine's core,
 // because how a thing looks is the screen's business.
 const COLOR = { new: 'slate', running: 'green', failed: 'red', asks: 'amber', waits: 'amber', paused: 'blue', end: 'teal', done: 'teal' };
 const h = (s) => clean(String(s ?? ''));
+
+// A live pulse per working agent, from real signs: whether it has finished (its done line is in), and
+// how long since it last wrote anything. green = writing just now, amber = alive but quiet (not stuck:
+// some agents print only at the end), teal = finished its turn. Between steps, one pulse for Dispatcher
+// itself while it holds the driving lease. The screen animates these; here we only say what is true.
+const GREEN_MS = 15_000;
+function heartbeats(t, now, driving) {
+  if (now?.running) {
+    const done = new Set();
+    try { for (const ln of fs.readFileSync(path.join(t.at, `${now.n}.done`), 'utf8').split('\n').filter(Boolean)) { try { done.add(JSON.parse(ln).k); } catch { /* torn line */ } } } catch { /* a single-worker step, or none done yet */ }
+    const members = now.crew?.length ? now.crew.map((c, k) => ({ name: c.worker, k })) : [{ name: now.worker, k: null }];
+    return members.map(({ name, k }) => {
+      const fin = k !== null && done.has(k);
+      const sign = signOf(t.at, k === null ? now.n : `${now.n}.${k}`, now.began);
+      const age = Date.now() - sign;
+      const status = fin ? 'done' : age < GREEN_MS ? 'live' : 'quiet';
+      return { name, status, quietMin: status === 'quiet' ? Math.floor(age / 60_000) : 0 };
+    });
+  }
+  return driving ? [{ name: 'Dispatcher', status: 'live', self: true }] : []; // between steps: Dispatcher's own pulse while it drives
+}
 
 function card(t) {
   const o = taskOf(t);
@@ -80,6 +102,7 @@ function card(t) {
     overBudget: !!(m && budgetBlock(o, m)), // the card offers "Raise budget" instead of a no-op Resume
     standins: m?.standins ?? [], // stand-ins the person pre-approved; the card offers "Give to another agent" when any exist
     handover: managed ? lastHandover(o.id) : null, // the latest role handover, for the card and drawer to show
+    beats: heartbeats(t, now, driving), // one live pulse per working agent, for the card's heartbeat dots
     requests: reqs,
   };
 }

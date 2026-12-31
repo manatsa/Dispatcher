@@ -172,6 +172,13 @@ function JobCard({ job, open, onToggle, balloon }) {
           <span className={`job-update ${fade ? 'fade' : ''}`}>{job.update}</span>
         </span>
         <span className="job-side">
+          {job.beats?.length > 0 && (
+            <span className="beats" aria-label="agent activity">
+              {job.beats.map((b, i) => (
+                <span key={i} className={`beat beat-${b.status}`} title={`${b.name}${b.status === 'done' ? ' — finished its turn' : b.status === 'quiet' ? ` — alive, quiet for ${b.quietMin || '<1'} min` : ' — working now'}`} />
+              ))}
+            </span>
+          )}
           <span className="label">{job.label}</span>
           {job.steps.length > 0 && <Sparkline steps={job.steps} />}
         </span>

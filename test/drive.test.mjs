@@ -105,6 +105,23 @@ test('a step by two reviewers runs them at once and joins their routes', async (
   assert.ok(check.crew.every((p) => p.ok), 'both reviewers finished cleanly');
 });
 
+test('a running crew shows a heartbeat per reviewer and reads as "reviewing"', async () => {
+  const o = await import('../src/orchestrate.mjs');
+  const slow = "setTimeout(()=>console.log('Reads clean\\nNext: publish'),1500)"; // alive ~1.5s, then a clean verdict
+  const { dir, home } = rig(WRITE, slow);
+  const { id } = startManaged(dir, 'a reviewed page', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
+  const run = load(id);
+  const w = workers(AGENTS, dir).find((x) => x.name === 'w');
+  const h = o.acquire(id);
+  const running = crew(run, [{ worker: w, role: 'editor', text: 'A' }, { worker: w, role: 'editor', text: 'B' }], { more: { step: 'read', reads: true }, owner: h.gen });
+  const ok = await until(() => cards().find((x) => x.id === id)?.beats?.length === 2, 4000);
+  assert.ok(ok, 'two heartbeats while the crew runs');
+  const c = cards().find((x) => x.id === id);
+  assert.match(c.update, /reviewing/, `a running crew should read as reviewing, not "is on it": ${c.update}`);
+  assert.ok(c.beats.every((b) => ['live', 'quiet', 'done'].includes(b.status)), 'each heartbeat has a real status');
+  await running;
+});
+
 test('a plain run (no owner) parks a two-reviewer step instead of fanning out', () => {
   const FAN = '---\nname: Page\ndoes: a\nstarts: b\ndone: c\n---\n## Write\n- By: writer\n## Check\n- By: editor, auditor\n- Next: write, when it is wrong\n- Next: publish, when it is fine\n## Publish\n- By: lead\n- Asks: the person\n';
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'of-plain-'));

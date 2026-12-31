@@ -206,7 +206,19 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ask-box input { flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font: inherit; }
 .ask-box input:focus { outline: none; border-color: var(--pink); }
 
+/* Heartbeat: one dot per working agent, pulsing from real activity. */
+.beats { display: inline-flex; gap: 5px; align-items: center; }
+.beat { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.beat-live { background: #39d98a; animation: beat 1.3s ease-out infinite; }
+.beat-quiet { background: #f0b429; animation: beat-slow 2.4s ease-in-out infinite; }
+.beat-done { background: #2dd4bf; opacity: .75; }
+.beat-gone { background: #f5576c; }
+@keyframes beat { 0% { box-shadow: 0 0 0 0 rgba(57,217,138,.55); } 70% { box-shadow: 0 0 0 7px rgba(57,217,138,0); } 100% { box-shadow: 0 0 0 0 rgba(57,217,138,0); } }
+@keyframes beat-slow { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
+.handover-note { color: #f0b429; font-size: 12px; margin: 2px 0 4px; }
+
 @media (prefers-reduced-motion: reduce) {
-  .job, .job::before, .job.attn, .job.live, .job .dot, .spark .tick.run, .balloon, .job-update.fade { animation: none !important; }
+  .job, .job::before, .job.attn, .job.live, .job .dot, .spark .tick.run, .balloon, .job-update.fade, .beat-live, .beat-quiet { animation: none !important; }
   .job.live::before { opacity: 0; }
+  .beat-live { box-shadow: 0 0 0 2px rgba(57,217,138,.4); }
 }
