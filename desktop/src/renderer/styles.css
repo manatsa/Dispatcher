@@ -30,7 +30,8 @@ header {
   margin-bottom: 20px;
 }
 
-.brand { color: var(--pink); font-weight: 700; font-size: 16px; }
+.brand { color: var(--pink); font-weight: 700; font-size: 16px; display: inline-flex; align-items: center; gap: 8px; }
+.brand-mark { flex: none; filter: drop-shadow(0 0 4px rgba(255, 95, 176, 0.5)); }
 
 button {
   background: var(--panel);

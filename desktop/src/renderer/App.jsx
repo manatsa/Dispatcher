@@ -245,7 +245,18 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <span className="brand">■ Dispatcher</span>
+        <span className="brand">
+          <svg className="brand-mark" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <circle cx="12" cy="12" r="11" fill="#1a0e22" />
+            <g stroke="#ff5fb0" strokeOpacity="0.5" strokeWidth="1"><line x1="12" y1="12" x2="12" y2="5" /><line x1="12" y1="12" x2="18" y2="15.5" /></g>
+            <g stroke="#7cf2ff" strokeOpacity="0.5" strokeWidth="1"><line x1="12" y1="12" x2="6" y2="15.5" /></g>
+            <circle cx="12" cy="5" r="2.2" fill="#ff5fb0" />
+            <circle cx="18" cy="15.5" r="1.9" fill="#c13be8" />
+            <circle cx="6" cy="15.5" r="1.9" fill="#5a8bff" />
+            <circle cx="12" cy="12" r="3.4" fill="#ff86c9" />
+          </svg>
+          Dispatcher
+        </span>
         <button className="pick" onClick={pick}>{folder ? 'Open another folder' : 'Open a project folder'}</button>
         {folder && <code className="folder">{folder}</code>}
       </header>
