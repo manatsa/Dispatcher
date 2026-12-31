@@ -151,6 +151,24 @@ test('reviving a stopped job lets it drive again', async () => {
   killJob(id); await p2; await until(() => survivors().length === 0);
 });
 
+test('the cap holds across jobs: a fourth stays queued, and the kill switch frees them all', async () => {
+  const { dir } = rig(BLOCK, REVIEW);
+  const ids = [1, 2, 3].map((i) => startManaged(dir, `job ${i}`, { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' }).id);
+  const ps = ids.map((id) => drive(id, { cap: 3 }));
+  assert.ok(await until(() => ids.every((id) => { try { return load(id).steps.some((s) => s.running && s.pid); } catch { return false; } })), 'not all three jobs started a worker');
+  // A fourth, over the cap of 3, is admitted no slot: it stays queued with no worker spawned.
+  const q = startManaged(dir, 'fourth', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' }).id;
+  const r = await drive(q, { cap: 3 });
+  assert.deepEqual(r, { queued: true }, `the fourth should be queued, got ${JSON.stringify(r)}`);
+  assert.equal(load(q).steps.filter((s) => s.role !== 'person').length, 0, 'a queued job must spawn no worker');
+  latch('test');
+  await Promise.all(ps);
+  assert.ok(await until(() => survivors().length === 0), 'a worker survived the kill switch');
+  for (const id of ids) assert.ok(cards().find((c) => c.id === id).blocked, 'every job is blocked while the kill switch is on');
+  clearStop();
+  for (const id of ids) assert.ok(!cards().find((c) => c.id === id).blocked, 'resume frees every job to drive again');
+});
+
 test('stopping one job kills its worker and leaves others alone', async () => {
   const { dir } = rig(BLOCK, REVIEW);
   const { id } = startManaged(dir, 'one job', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'x' });
