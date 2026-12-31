@@ -7,7 +7,7 @@ import { git } from '../../src/read.mjs';
 import { flowsOf } from '../../src/flow.mjs';
 import { audit } from '../../src/audit.mjs';
 import { plan, put } from '../../src/base.mjs';
-import { classify, commitPlan, commit, initRepo, repoOf } from '../src/main/readiness.mjs';
+import { classify, commitPlan, commit, initRepo, repoOf, isSecret } from '../src/main/readiness.mjs';
 
 const deps = { git, flowsOf };
 const tmp = (p = 'rdy-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
@@ -99,7 +99,7 @@ test('commit refuses while a merge is in progress', () => {
   write(d, 'x.js', 'ok\n');
   const gd = git(d, ['rev-parse', '--absolute-git-dir']).stdout.trim();
   fs.writeFileSync(path.join(gd, 'MERGE_HEAD'), git(d, ['rev-parse', 'HEAD']).stdout.trim() + '\n');
-  assert.throws(() => commit(d, deps, 'nope'), /merge or rebase is in progress/);
+  assert.throws(() => commit(d, deps, 'nope'), /merge, rebase or unresolved conflict/);
 });
 
 test('initRepo turns a plain folder into a repo on main', () => {
@@ -108,4 +108,55 @@ test('initRepo turns a plain folder into a repo on main', () => {
   const r = repoOf(d, git);
   assert.ok(r && r.root);
   assert.equal(git(d, ['symbolic-ref', '--short', 'HEAD']).stdout.trim(), 'main');
+});
+
+test('a pre-staged secret is NOT committed, even though git add stages it', () => {
+  const d = tmp();
+  initCommit(d);
+  write(d, '.env', 'TOKEN=abc\n');
+  git(d, ['add', '.env']); // the user (or an editor) already staged it
+  write(d, 'feature.js', 'ok\n');
+  const r = commit(d, deps, 'setup');
+  assert.ok(r.excluded.includes('.env'));
+  assert.equal(git(d, ['ls-tree', '-r', '--name-only', 'HEAD']).stdout.split('\n').includes('.env'), false, '.env is not in the commit');
+  assert.equal(git(d, ['ls-files', '--', '.env']).stdout.trim(), '', '.env stays untracked');
+});
+
+test('commit refuses during a conflicted state with no MERGE_HEAD (unmerged index)', () => {
+  const d = tmp();
+  initCommit(d);
+  // forge an unmerged index entry (stage 1/2/3) as a conflicted stash-pop would leave
+  const blob = git(d, ['hash-object', '-w', '--stdin'], { input: 'conflict\n' }).stdout.trim();
+  git(d, ['update-index', '--index-info'], { input: `100644 ${blob} 1\tapp.js\n100644 ${blob} 2\tapp.js\n100644 ${blob} 3\tapp.js\n` });
+  assert.throws(() => commit(d, deps, 'nope'), /merge, rebase or unresolved conflict/);
+});
+
+test('a staged rename or deletion does not wedge the commit', () => {
+  const d = tmp();
+  initCommit(d); // has app.js
+  git(d, ['mv', 'app.js', 'renamed.js']); // staged rename
+  write(d, 'new.js', 'ok\n');
+  const r = commit(d, deps, 'rename + add');
+  const tracked = git(d, ['ls-files']).stdout.trim().split('\n');
+  assert.ok(tracked.includes('renamed.js'));
+  assert.ok(tracked.includes('new.js'));
+  assert.ok(!tracked.includes('app.js'), 'the old name is gone');
+});
+
+test('a subfolder pick only ever commits its own sub-tree, not a sibling', () => {
+  const d = tmp();
+  initCommit(d);
+  write(d, 'pick/mine.js', 'ok\n');
+  write(d, 'sibling/wip.js', 'ok\n');
+  const sub = path.join(d, 'pick');
+  const p = commitPlan(sub, deps);
+  assert.ok(p.include.includes('pick/mine.js'));
+  assert.ok(!p.include.some((x) => x.startsWith('sibling/')), 'no sibling file is swept in');
+});
+
+test('isSecret matches credentials and keys but not src/secrets or .env.example', () => {
+  for (const s of ['.env', 'prod.env', '.envrc', 'id_rsa', 'deploy_key', 'app.pem', '.aws/credentials', 'gcp-credentials.json', 'terraform.tfvars', 'firebase-adminsdk-x.json'])
+    assert.ok(isSecret(s), `${s} should be a secret`);
+  for (const ok of ['src/secretary.js', 'src/secrets/index.ts', '.env.example', 'key.pub', 'README.md'])
+    assert.ok(!isSecret(ok), `${ok} should not be a secret`);
 });

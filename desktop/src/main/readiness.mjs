@@ -8,19 +8,37 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// Files never swept into a "commit everything": credentials and keys that a project may hold
-// uncommitted and that must not enter history. Dependency/build dirs are left to the project's
-// .gitignore (setup writes one), which `git add` already honours.
-const SECRET = /(^|\/)(\.env($|\.)|\.?(secret|secrets)|id_rsa|id_ed25519|id_ecdsa)|\.(pem|key|p12|pfx|keystore|jks)$|(^|\/)(credentials|service-account.*)\.json$/i;
+// Dependency / build directories never swept into a "commit everything", whatever the project's
+// .gitignore says. Mirrors the engine's SKIP_DIRS; kept local so this file needs no engine import.
+const DEP_DIRS = ['node_modules', 'vendor', 'dist', 'build', 'out', 'target', '.venv', 'venv', '__pycache__', '.next', 'coverage', 'Pods', '.turbo'];
+const NO_DEPS = DEP_DIRS.map((d) => `:(exclude)${d}`);
+
+// A path that looks like a credential or private key, held back from the commit and reported. Matches
+// on the file's own name (and a few secret directories), not any segment that merely contains "secret",
+// so src/secrets/ and .env.example are committed while .env, keys and credentials files are not.
+export function isSecret(p) {
+  if (/(^|\/)\.(aws|ssh|gnupg)\//.test(p)) return true;
+  const base = p.split('/').pop();
+  if (/^\.env(\.|$)/.test(base) && !/\.(example|sample|samples|template|templates|dist|defaults?)$/.test(base)) return true;
+  if (base === '.envrc' || /(^|[.])env$/.test(base)) return true; // .envrc, prod.env
+  if (/\.(pem|key|p12|pfx|keystore|jks|ppk|asc)$/i.test(base)) return true;
+  if (/(^|[._-])(id_(rsa|dsa|ecdsa|ed25519)|deploy_key)$/.test(base)) return true;
+  if (/_key$/.test(base) && !/\.pub$/.test(base)) return true;
+  if (/\.tfvars$/.test(base)) return true;
+  if (/(adminsdk|service-account)[^/]*\.json$/i.test(base)) return true;
+  if (/^credentials$/.test(base) || /credentials[^/]*\.(json|ya?ml|ini)$/i.test(base)) return true;
+  return false;
+}
 
 const run = (git, root, args, opts) => git(root, args, opts);
 const line = (r) => (r.stdout ?? '').trim();
+const hasHead = (git, root) => run(git, root, ['rev-parse', '--verify', '-q', 'HEAD']).status === 0;
 
 // The repository root of a picked folder and the sub-path it sits at, or null when it is not a repo.
 export function repoOf(folder, git) {
   const top = run(git, folder, ['rev-parse', '--show-toplevel']);
   if (top.status !== 0) return null;
-  return { root: line(top), subdir: line(run(git, folder, ['rev-parse', '--show-prefix'])) };
+  return { root: line(top), subdir: line(run(git, folder, ['rev-parse', '--show-prefix'])).replace(/\/$/, '') };
 }
 
 // Classify a folder. Returns { git, root, subdir, head, dirty, factory, workflows, detail }.
@@ -29,7 +47,7 @@ export function classify(folder, { git, flowsOf }) {
   const repo = repoOf(folder, git);
   if (!repo) return { git: false, root: folder, subdir: '', head: false, dirty: false, factory: null, workflows: [] };
   const { root, subdir } = repo;
-  const head = run(git, root, ['rev-parse', '--verify', '-q', 'HEAD']).status === 0;
+  const head = hasHead(git, root);
   const dirty = line(run(git, root, ['status', '--porcelain'])) !== '';
   const base = { git: true, root, subdir, head, dirty };
   if (!head) return { ...base, factory: null, workflows: [] };
@@ -51,18 +69,26 @@ function identity(git, root) {
   return name && email ? [] : ['-c', 'user.name=Dispatcher', '-c', 'user.email=dispatcher@localhost'];
 }
 
-// The paths a "commit everything" would add: every changed or untracked path git would stage
-// (so .gitignore is already honoured), split into what gets committed and the secret-looking files
-// held back. Reads only; stages nothing.
+const zsplit = (s) => (s ?? '').split('\0').filter(Boolean);
+
+// The paths a "commit everything" would add, under the picked sub-tree only (never a sibling project
+// elsewhere in the same repo), with dependency dirs and secret-looking files held back. Reads only.
 export function commitPlan(folder, { git }) {
   const repo = repoOf(folder, git);
   if (!repo) throw new Error('not a git repository');
-  const { root } = repo;
-  const raw = run(git, root, ['status', '--porcelain', '-z', '--untracked-files=all']).stdout ?? '';
-  const paths = raw.split('\0').map((e) => e.slice(3)).filter(Boolean).map((p) => (p.includes(' -> ') ? p.split(' -> ')[1] : p));
-  const include = paths.filter((p) => !SECRET.test(p));
-  const excluded = paths.filter((p) => SECRET.test(p));
-  return { root, branch: line(run(git, root, ['symbolic-ref', '--short', '-q', 'HEAD'])) || 'main', include, excluded };
+  const { root, subdir } = repo;
+  const scope = subdir || '.';
+  const raw = run(git, root, ['status', '--porcelain', '-z', '--untracked-files=all', '--', scope, ...NO_DEPS]).stdout ?? '';
+  const parts = raw.split('\0');
+  const paths = [];
+  for (let i = 0; i < parts.length; i++) {
+    const e = parts[i];
+    if (!e) continue;
+    paths.push(e.slice(3)); // "XY <path>"; in -z there is no " -> " — a rename's old path is a separate field
+    if (/[RC]/.test(e.slice(0, 2)) && parts[i + 1] !== undefined) paths.push(parts[++i]);
+  }
+  const uniq = [...new Set(paths.filter(Boolean))];
+  return { root, branch: line(run(git, root, ['symbolic-ref', '--short', '-q', 'HEAD'])) || 'main', include: uniq.filter((p) => !isSecret(p)), excluded: uniq.filter(isSecret) };
 }
 
 // git init a non-repo folder (on branch main). Caller re-classifies afterwards.
@@ -70,27 +96,44 @@ export function initRepo(folder, { git }) {
   const r = run(git, folder, ['init', '-b', 'main']);
   if (r.status !== 0) {
     const legacy = run(git, folder, ['init']); // older git without -b
-    if (legacy.status !== 0) throw new Error(`git init failed: ${line(legacy) || (legacy.stderr ?? '').trim()}`);
+    if (legacy.status !== 0) throw new Error(`git init failed: ${(legacy.stderr ?? '').trim() || line(legacy)}`);
   }
   return repoOf(folder, git);
 }
 
-// Commit the non-secret changed paths with one message. Refuses while a merge or rebase is in
-// progress (an unrelated half-done operation must not be swept into this commit). Returns the new HEAD.
+// Commit the picked sub-tree (app + setup), with dependency dirs and secret-looking files held out of
+// history even if they were already staged — the commit is scoped to exactly what we chose, not the
+// whole index. Refused while a merge, rebase, cherry-pick, revert or an unresolved conflict is pending.
 export function commit(folder, { git }, message) {
-  const { root, include, excluded } = commitPlan(folder, { git });
-  if (inProgress(git, root)) throw new Error('A merge or rebase is in progress here. Finish or abort it first, then set up.');
-  if (!include.length) throw new Error('nothing to commit');
-  const add = run(git, root, ['add', '--', ...include]);
+  const repo = repoOf(folder, git);
+  if (!repo) throw new Error('not a git repository');
+  const { root, subdir } = repo;
+  if (inProgress(git, root)) throw new Error('A merge, rebase or unresolved conflict is in progress here. Finish or abort it first, then set up.');
+  const head = hasHead(git, root);
+  const scope = subdir || '.';
+  const add = run(git, root, ['add', '-A', '--', scope, ...NO_DEPS]);
   if (add.status !== 0) throw new Error(`git add failed: ${(add.stderr ?? '').trim() || line(add)}`);
+  const staged = zsplit(run(git, root, ['diff', '--cached', '--name-only', '-z']).stdout);
+  const excluded = staged.filter(isSecret);
+  const include = staged.filter((p) => !isSecret(p));
+  if (excluded.length) {
+    // Unstage the secrets so a pathspec-less commit never carries them: reset to HEAD when there is one,
+    // else drop them from the index of the unborn branch.
+    const un = head ? ['reset', '-q', 'HEAD', '--', ...excluded] : ['rm', '--cached', '-q', '--', ...excluded];
+    run(git, root, un);
+  }
+  if (!include.length) throw new Error('nothing to commit');
   const c = run(git, root, [...identity(git, root), 'commit', '--no-verify', '--no-gpg-sign', '-m', message]);
   if (c.status !== 0) throw new Error(`git commit failed: ${(c.stderr ?? '').trim() || line(c)}`);
   return { head: line(run(git, root, ['rev-parse', 'HEAD'])), committed: include, excluded };
 }
 
-// true while a merge or rebase is half-done, so its changes are never swept into a setup commit.
+// true while any git operation is half-done, so its changes are never swept into a setup commit:
+// a merge, cherry-pick or revert (marker refs), a rebase (marker dirs), or an unresolved conflict
+// (unmerged index entries, e.g. from a conflicted `git stash pop` that leaves no MERGE_HEAD).
 function inProgress(git, root) {
-  if (run(git, root, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).status === 0) return true;
+  for (const ref of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) if (run(git, root, ['rev-parse', '-q', '--verify', ref]).status === 0) return true;
   const gd = line(run(git, root, ['rev-parse', '--absolute-git-dir'])) || path.join(root, '.git');
-  return ['rebase-merge', 'rebase-apply'].some((d) => { try { return fs.existsSync(path.join(gd, d)); } catch { return false; } });
+  if (['rebase-merge', 'rebase-apply'].some((d) => { try { return fs.existsSync(path.join(gd, d)); } catch { return false; } })) return true;
+  return line(run(git, root, ['ls-files', '--unmerged'])) !== '';
 }

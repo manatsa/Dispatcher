@@ -302,18 +302,21 @@ function NewJob({ onClose }) {
   const [standins, setStandins] = useState([]);
   const [seats, setSeats] = useState([]);
 
-  const onReady = async (f, r) => { setRdy(r); if (r.factory === 'ready') { setSeats(await api.seatable(f).catch(() => [])); setWf(r.workflows[0]?.id ?? ''); } };
-  const needsSetup = (r) => r && r.git && (r.factory === 'none' || r.factory === null);
+  const loadId = useRef(0); // ignores a readiness result for a folder that is no longer selected
+  const onReady = async (f, r, my) => { if (my !== undefined && my !== loadId.current) return; setRdy(r); if (r.factory === 'ready') { const sw = await api.seatable(f).catch(() => []); if (my !== undefined && my !== loadId.current) return; setSeats(sw); setWf(r.workflows[0]?.id ?? ''); } };
+  const needsSetup = (r) => r && r.git && !r.subdir && (r.factory === 'none' || r.factory === null);
 
   const load = async (f) => {
+    const my = ++loadId.current;
     setErr(null); setPreview(null); setNote(null);
     try {
       const r = await api.readiness(f);
-      await onReady(f, r);
-      if (needsSetup(r)) setPreview(await api.setupPlan(f).catch(() => null));
-    } catch (e) { setErr(String(e.message ?? e)); }
+      if (my !== loadId.current) return;
+      await onReady(f, r, my);
+      if (needsSetup(r)) { const p = await api.setupPlan(f).catch(() => null); if (my === loadId.current) setPreview(p); }
+    } catch (e) { if (my === loadId.current) setErr(String(e.message ?? e)); }
   };
-  const pick = async () => { const f = await api.pickFolder(); if (!f) return; setFolder(f); setRdy(null); load(f); };
+  const pick = async () => { const f = await api.pickFolder(); if (!f) return; setFolder(f); setRdy(null); setDoes({}); setStandins([]); setWf(''); setSeats([]); load(f); };
 
   const makeRepo = async () => {
     setBusy(true); setErr(null);
@@ -333,7 +336,7 @@ function NewJob({ onClose }) {
     catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
   };
 
-  const roles = rdy?.workflows?.find((f) => f.id === wf)?.roles ?? [];
+  const roles = rdy?.workflows?.find((f) => f.id === wf)?.team ?? [];
   const ready = rdy?.factory === 'ready' && wf && task.trim() && roles.every((r) => does[r.id]);
 
   const start = async () => {
@@ -401,11 +404,16 @@ function NewJob({ onClose }) {
 // The readiness guide: whatever stands between a picked folder and a runnable job — not a repo, no
 // commit, no factory, an uncommitted or faulty factory — with the one action that moves it forward.
 function SetupGate({ rdy, preview, note, busy, onInit, onSetup, onCommit }) {
-  if (note) return (
+  const banner = note ? (
     <div className="setup-note">
       <p><strong>{note.committed.length}</strong> file{note.committed.length === 1 ? '' : 's'} committed.{note.excluded.length ? ` ${note.excluded.length} secret-looking file${note.excluded.length === 1 ? '' : 's'} left out: ${note.excluded.join(', ')}.` : ''}</p>
     </div>
-  );
+  ) : null;
+  const gate = pickGate();
+  return <>{banner}{gate}</>;
+
+  function pickGate() {
+  if (rdy.git && rdy.subdir && rdy.factory !== 'ready') return <p className="warn-note">This folder is inside a larger Git repository (<code>{rdy.root}</code>). Open the repository root instead, so setup doesn't touch the rest of it.</p>;
   if (!rdy.git) return (
     <div className="setup-gate">
       <p>This folder isn't a Git repository yet. A job works from a commit, so Dispatcher needs one here.</p>
@@ -432,4 +440,5 @@ function SetupGate({ rdy, preview, note, busy, onInit, onSetup, onCommit }) {
     </div>
   );
   return null;
+  }
 }
