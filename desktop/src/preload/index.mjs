@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('dispatcher', {
   accounts: () => ipcRenderer.invoke('accounts'),
   board: () => ipcRenderer.invoke('board'),
   jobLog: (id, offset) => ipcRenderer.invoke('job-log', id, offset),
+  jobFolder: (id) => clean(ipcRenderer.invoke('job-folder', id)),
   jobPause: (id) => ipcRenderer.invoke('job-pause', id),
   jobResume: (id) => ipcRenderer.invoke('job-resume', id),
   jobKill: (id) => ipcRenderer.invoke('job-kill', id),

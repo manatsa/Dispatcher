@@ -148,7 +148,7 @@ function RunView({ folder }) {
   return (
     <div className="run-pick">
       {error && <p className="error">{error}</p>}
-      <p className="muted">Start an agent in this project. It runs in its own terminal, right here. Only the agent you pick starts, and only now.</p>
+      <p className="muted">Start an agent in this job's project folder — not the job's own working copy. It runs in its own terminal, right here. Only the agent you pick starts, and only now.</p>
       {!agents ? <p className="muted">…</p> : (
         <ul className="agent-list">
           {agents.map((a) => (
@@ -224,7 +224,7 @@ function AccountsView() {
 }
 
 const TABS = [
-  ['dashboard', 'Dashboard', () => <Dashboard />],
+  ['dashboard', 'Dashboard'],
   ['look', 'Look', (f) => <LookView folder={f} />],
   ['run', 'Run', (f) => <RunView folder={f} />],
   ['pace', 'Pace', (f) => <PaceView folder={f} />],
@@ -235,19 +235,32 @@ const TABS = [
 const THEME_ORDER = ['green', 'pink', 'dark'];
 
 export default function App() {
-  const [folder, setFolder] = useState(null);
+  const [sel, setSel] = useState(null);        // the job being inspected: { id, folder, title }
+  const [selErr, setSelErr] = useState(null);
   const [tab, setTab] = useState('dashboard');
   const [theme, setTheme] = useState('green');
+  const selId = useRef(0);                      // ignores a stale job-folder reply
   useEffect(() => { api.prefsGet().then((p) => setTheme(p.theme)).catch(() => {}); }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   const cycleTheme = () => { const t = THEME_ORDER[(THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length]; setTheme(t); api.prefsSet('theme', t).catch(() => {}); };
 
-  async function pick() {
-    const f = await api.pickFolder();
-    if (f) setFolder(f);
-  }
+  // Opening a job card selects it: main authorizes its folder by job id and returns the real path.
+  // The tabs follow this selection, so folder state comes only from here, never a renderer-held path.
+  const onSelect = async (job) => {
+    const my = ++selId.current;
+    setSelErr(null);
+    try { const folder = await api.jobFolder(job.id); if (my === selId.current) setSel({ id: job.id, folder, title: job.title }); }
+    catch (e) { if (my === selId.current) { setSel(null); setSelErr(String(e.message ?? e)); } }
+  };
 
-  const needsFolder = tab !== 'accounts' && tab !== 'dashboard';
+  const needsJob = tab !== 'accounts' && tab !== 'dashboard';
+  const folder = sel?.folder ?? null;
+
+  let body;
+  if (tab === 'dashboard') body = <Dashboard onSelect={onSelect} />;
+  else if (needsJob && !folder) body = <p className="muted empty">{selErr ?? 'Open a job on the Dashboard to inspect its project.'}</p>;
+  // key={folder} resets each view's error and session state when the selected job changes.
+  else body = <React.Fragment key={folder ?? 'none'}>{TABS.find(([id]) => id === tab)[2](folder)}</React.Fragment>;
 
   return (
     <div className="app">
@@ -264,8 +277,7 @@ export default function App() {
           </svg>
           Dispatcher
         </span>
-        <button className="pick" onClick={pick}>{folder ? 'Open another folder' : 'Open a project folder'}</button>
-        {folder && <code className="folder">{folder}</code>}
+        {sel && <span className="sel-job" title={sel.folder}><b>{sel.title || 'job'}</b> <code className="folder">{sel.folder}</code></span>}
         <span className="bar-spacer" />
         <button className="theme-toggle" title={`Theme: ${theme} — click to change`} onClick={cycleTheme}>◑ {theme}</button>
       </header>
@@ -276,13 +288,7 @@ export default function App() {
         ))}
       </nav>
 
-      <main>
-        {needsFolder && !folder ? (
-          <p className="muted empty">Open a project folder to begin. Nothing is written until you confirm.</p>
-        ) : (
-          TABS.find(([id]) => id === tab)[2](folder)
-        )}
-      </main>
+      <main>{body}</main>
     </div>
   );
 }

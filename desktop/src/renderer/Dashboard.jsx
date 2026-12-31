@@ -187,7 +187,7 @@ function JobCard({ job, open, onToggle, balloon }) {
   );
 }
 
-export default function Dashboard() {
+export default function Dashboard({ onSelect } = {}) {
   const [jobs, setJobs] = useState(null);
   const [stopped, setStopped] = useState(false);
   const [survivors, setSurvivors] = useState(0);
@@ -273,7 +273,7 @@ export default function Dashboard() {
             job={job}
             open={openId === job.id}
             balloon={popped.has(job.id)}
-            onToggle={() => setOpenId((o) => (o === job.id ? null : job.id))}
+            onToggle={() => { const opening = openId !== job.id; setOpenId((o) => (o === job.id ? null : job.id)); if (opening && job.projectPath) onSelect?.(job); }}
           />
         ))}
       </div>

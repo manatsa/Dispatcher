@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import pty from 'node-pty';
 import { asFolder } from './lib.mjs';
 import { readPrefs, setPref } from './prefs.mjs';
-import { classify, commit, commitPlan, initRepo } from './readiness.mjs';
+import { classify, commit, commitPlan, initRepo, jobFolder } from './readiness.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -260,6 +260,15 @@ app.whenReady().then(() => {
   ipcMain.handle('board', async () => {
     try { const o = await engine('orchestrate.mjs'); return { jobs: (await engine('board.mjs')).cards(), stopped: o.latched(), survivors: o.latched() ? o.survivors().length : 0 }; }
     catch { return { jobs: [], stopped: false, survivors: 0 }; }
+  });
+  // Authorize a job's own project folder, by job id (never a renderer-supplied path), so the Look/Run/
+  // Pace/Goals tabs can inspect the selected job. This is how a job folder enters `allowed`, which also
+  // gates setup and commit — so it happens only on an explicit card selection, not the board poll.
+  ipcMain.handle('job-folder', async (_e, id) => {
+    if (typeof id !== 'string' || !/^[\w.-]{1,120}$/.test(id)) throw new Error('bad job id');
+    const f = asFolder(jobFolder(id, { load: (await engine('run.mjs')).load }));
+    allowed.add(f);
+    return f;
   });
   ipcMain.handle('job-log', async (_e, id, offset) => {
     if (typeof id !== 'string' || !/^[\w.-]{1,120}$/.test(id)) throw new Error('bad job id');

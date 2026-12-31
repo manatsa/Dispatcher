@@ -7,7 +7,7 @@ import { git } from '../../src/read.mjs';
 import { flowsOf } from '../../src/flow.mjs';
 import { audit } from '../../src/audit.mjs';
 import { plan, put } from '../../src/base.mjs';
-import { classify, commitPlan, commit, initRepo, repoOf, isSecret } from '../src/main/readiness.mjs';
+import { classify, commitPlan, commit, initRepo, repoOf, isSecret, jobFolder } from '../src/main/readiness.mjs';
 
 const deps = { git, flowsOf };
 const tmp = (p = 'rdy-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
@@ -159,4 +159,17 @@ test('isSecret matches credentials and keys but not src/secrets or .env.example'
     assert.ok(isSecret(s), `${s} should be a secret`);
   for (const ok of ['src/secretary.js', 'src/secrets/index.ts', '.env.example', 'key.pub', 'README.md'])
     assert.ok(!isSecret(ok), `${ok} should not be a secret`);
+});
+
+test('jobFolder resolves an id to its project folder, and names the gaps', () => {
+  const dir = tmp('job-'); fs.mkdirSync(dir, { recursive: true });
+  const load = (id) => { // stand-in for the engine's run.load: validates the id, carries project
+    if (!/^[\w.-]+$/.test(id)) throw new Error(`Not a task: ${id}`);
+    if (id === 'gone') throw new Error('No task called gone.');
+    return { project: id === 'moved' ? path.join(dir, 'does-not-exist') : dir };
+  };
+  assert.equal(jobFolder('261231111317', { load }), dir);                       // valid
+  assert.throws(() => jobFolder('gone', { load }), /No task called gone/);       // unknown id
+  assert.throws(() => jobFolder('../etc', { load }), /Not a task/);              // path-like id
+  assert.throws(() => jobFolder('moved', { load }), /folder for this job is missing/); // folder deleted
 });

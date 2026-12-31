@@ -35,6 +35,15 @@ const line = (r) => (r.stdout ?? '').trim();
 const hasHead = (git, root) => run(git, root, ['rev-parse', '--verify', '-q', 'HEAD']).status === 0;
 
 // The repository root of a picked folder and the sub-path it sits at, or null when it is not a repo.
+// Resolves a job id to the project folder the job runs in, for authorizing the inspection tabs by id
+// (never by a path the renderer supplies). `load` is the engine's run.load: it validates the id and
+// throws on an unknown or path-like one. A job whose folder was moved or deleted is named, not a crash.
+export function jobFolder(id, { load }) {
+  const f = load(id).project;
+  if (!f || !fs.existsSync(f)) throw new Error(`The project folder for this job is missing${f ? `: ${f}` : ''}.`);
+  return f;
+}
+
 export function repoOf(folder, git) {
   const top = run(git, folder, ['rev-parse', '--show-toplevel']);
   if (top.status !== 0) return null;

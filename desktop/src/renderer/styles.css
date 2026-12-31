@@ -235,6 +235,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .setup-files summary { cursor: pointer; font-size: 13px; color: var(--accent); }
 .setup-note { padding: 8px 12px; border-radius: 8px; background: rgba(43,212,126,.12); border: 1px solid var(--pass); font-size: 13px; }
 .setup-note p { margin: 0; }
+.sel-job { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); overflow: hidden; }
+.sel-job .folder { max-width: 42ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mode-tabs { display: inline-flex; gap: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 3px; align-self: flex-start; }
 .mode-tabs .tab { border: none; background: none; padding: 4px 14px; border-radius: 6px; font-size: 13px; color: var(--muted); }
 .mode-tabs .tab.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
