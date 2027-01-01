@@ -130,6 +130,8 @@ function begins() { const at = home(); if (fs.existsSync(at)) return; fs.mkdirSy
 export const isNew = () => !fs.existsSync(home()) || fs.existsSync(path.join(home(), 'begun'));
 /** A new file of this person's own, under the home folder. It fails when the file is there. */
 export function keepNew(at, name, text) { begins(); fs.mkdirSync(at, { recursive: true, mode: 0o700 }); put(path.join(at, name), text); }
+/** Like keepNew, but replaces a file already there (atomically), so an hourly reading holds its newest value rather than its first. */
+export function keepLatest(at, name, text) { begins(); fs.mkdirSync(at, { recursive: true, mode: 0o700 }); const tmp = path.join(at, `.${name}.${process.pid}.tmp`); const fd = fs.openSync(tmp, 'w', 0o600); try { fs.writeSync(fd, text); } finally { fs.closeSync(fd); } fs.renameSync(tmp, path.join(at, name)); }
 /** A folder of ours under the home folder. */
 export function own(name) { begins(); const at = path.join(home(), name); fs.mkdirSync(at, { recursive: true, mode: 0o700 }); return at; }
 /** Deletes a chat, the note that a project is hidden, or counts and answers of an account that newer ones replaced. The only place that deletes, and it reaches nothing but these four folders of ours. */
