@@ -91,8 +91,6 @@ const PARSE = {
     if (d.event === 'result') { settle(a); a.done = true; if (d.result?.status !== 'SUCCESS') a.error = tidy(d.result?.error) || `It ended with ${clean(d.result?.status ?? 'an error')}`; }
   },
 };
-// Kilo is an OpenCode fork: its `run --format json` emits the same event shape, so it reads with the same parser.
-PARSE.kilo = PARSE.opencode;
 /** Whether we know the form in which an agent reports what it does. */
 export const canRead = (id) => !!PARSE[id];
 /** One answer, from what the agent reported so far: its steps and words in order, what is being written now, and what is left of the plan. */

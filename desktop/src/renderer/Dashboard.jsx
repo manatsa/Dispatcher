@@ -100,7 +100,7 @@ function FeedItem({ it }) {
 }
 function ActivityFeed({ items }) {
   if (!items.length) return <span className="muted">Waiting for activity…</span>;
-  return <>{items.map((it, i) => <FeedItem key={i} it={it} />)}</>;
+  return <>{items.map((it, i) => <FeedItem key={it.id ?? `x${i}`} it={it} />)}</>;
 }
 
 function LogSection({ jobId, n, k, running }) {
@@ -178,7 +178,7 @@ function ActivityView({ job }) {
         if (dflt) everOpened.current.add(key);
         const op = key in over ? over[key] : everOpened.current.has(key);
         return (
-          <details key={key} className="log-sec" open={op} onToggle={(e) => { if (e.currentTarget.open !== op) setOver((o) => ({ ...o, [key]: e.currentTarget.open })); }}>
+          <details key={key} className="log-sec" open={op} onToggle={(e) => { const isOpen = e.currentTarget.open; if (isOpen !== op) setOver((o) => ({ ...o, [key]: isOpen })); }}>
             <summary>
               <span className="sec-name">{x.name}</span>
               <span className="sec-role muted">{x.role}{x.title ? ` · ${x.title}` : ''}</span>

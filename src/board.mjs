@@ -22,9 +22,10 @@ const line = (s) => (h(s).split('\n').find((l) => l.trim()) ?? '').trim().slice(
 function liveItems(file, agent, folder) {
   const { items, live, error } = newestOf(file, agent, folder);
   const feed = items.map((i) => {
-    if (i.kind === 'diff') return { t: 'diff', file: h(i.file), body: cleanLines([...(i.minus ?? []).map((l) => `- ${l}`), ...(i.plus ?? []).map((l) => `+ ${l}`)].join('\n')), state: i.state ?? null };
-    if (i.kind === 'did') return { t: 'tool', what: h(i.what), state: i.state ?? null };
-    return { t: 'text', text: cleanLines(String(i.text ?? '')) };
+    const id = typeof i.id === 'string' ? i.id : null; // a stable key, so a diff's open/collapsed state stays put as the window slides
+    if (i.kind === 'diff') return { t: 'diff', id, file: h(i.file), body: cleanLines([...(i.minus ?? []).map((l) => `- ${l}`), ...(i.plus ?? []).map((l) => `+ ${l}`)].join('\n')), state: i.state ?? null };
+    if (i.kind === 'did') return { t: 'tool', id, what: h(i.what), state: i.state ?? null };
+    return { t: 'text', id, text: cleanLines(String(i.text ?? '')) };
   }).filter((i) => (i.t === 'text' ? i.text.trim() : i.t === 'tool' ? i.what.trim() : true));
   if (live && live.trim()) feed.push({ t: 'text', text: cleanLines(live), live: true });
   if (error) feed.push({ t: 'error', text: line(error) });

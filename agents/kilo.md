@@ -22,10 +22,11 @@ built-in `plan` agent for the reviewer (no `--auto`), which plans without editin
 mode is not an inviolable sandbox — a person's own config can loosen it — so, as with every reviewer,
 Dispatcher is what enforces read-only: it rejects a review whose worker changed the tree.
 
-`--format json` (the `events` flag, verified against `kilo run --help` 7.8.40 on 2027-01-01, whose options match
-`opencode` exactly) makes the run print its raw JSON events for the live activity log. As a fork, Kilo emits the
-same event shape as OpenCode, so Dispatcher reads it with the OpenCode parser. No end-to-end run was captured
-here: the free providers Kilo was signed in to did not return output within the test window.
+Kilo has a `--format json` flag (verified against `kilo run --help` 7.8.40 on 2027-01-01, whose options match
+`opencode` exactly), so in principle its live activity could stream like OpenCode's. It is not wired yet: Kilo's
+events are read only once a real `kilo run --format json` has been captured and confirmed to match the OpenCode
+parser, since a drift in its stream would make every step read as unfinished. Until then Kilo's log shows at the
+end, from its handover.
 
 ## What the audit reads
 
@@ -34,7 +35,7 @@ here: the free providers Kilo was signed in to did not return output within the 
   "id": "kilo",
   "name": "Kilo Code",
   "command": "kilo",
-  "run": { "builder": ["run", "--auto", "{task}"], "reviewer": ["run", "--agent", "plan", "{task}"], "events": ["--format", "json"] },
+  "run": { "builder": ["run", "--auto", "{task}"], "reviewer": ["run", "--agent", "plan", "{task}"] },
   "install": { "unix": "npm install -g @kilocode/cli", "windows": "npm install -g @kilocode/cli" },
   "docs": "https://kilo.ai/docs/cli",
   "uses": ["(^|/)kilo\\.jsonc?$", "(^|/)\\.kilo(code)?/", "(^|/)\\.kilocodemodes$"],

@@ -22,22 +22,18 @@ test('OpenCode and Kilo run headless: builder auto-approves, reviewer is the rea
     assert.deepEqual(run.builder, ['run', '--auto', '{task}']);
     assert.deepEqual(run.reviewer, ['run', '--agent', 'plan', '{task}']);
     assert.ok(!run.reviewer.includes('--auto'), `${id} reviewer must not auto-approve — it would escape the plan agent's read-only bar`);
-    assert.deepEqual(run.events, ['--format', 'json'], `${id} streams headless JSON events for the live activity log`);
   }
 });
 
-test('OpenCode and Kilo seat as speaking workers, so their live activity is read from .out', async () => {
+test('OpenCode streams headless JSON events; Kilo is not wired until its stream is captured', async () => {
   const { canRead } = await import('../src/events.mjs');
-  const { workers } = await import('../src/run.mjs');
-  for (const id of ['opencode', 'kilo']) {
-    assert.ok(canRead(id), `${id} needs an events parser for its headless stream to be read`);
-  }
-  // A headless worker carries speaks = its id, so run.mjs writes and reads its `.out`.
-  const seated = workers(AGENTS, process.cwd());
-  for (const id of ['opencode', 'kilo']) {
-    const w = seated.find((x) => x.name === id);
-    if (w) assert.equal(w.speaks, id, `${id} seated as a worker must stream events`);
-  }
+  // OpenCode shares its `run --format json` with its own chat path, so its event shape is exercised.
+  assert.deepEqual(AGENTS.find((a) => a.id === 'opencode').run.events, ['--format', 'json']);
+  assert.ok(canRead('opencode'), 'OpenCode has an events parser');
+  // Kilo has no captured run yet: no events flag and no parser, so it is never read as a speaking worker
+  // (an unverified fork assumption could make every step read as unfinished). It shows its log at the end.
+  assert.equal(AGENTS.find((a) => a.id === 'kilo').run.events, undefined, 'Kilo is not wired for live events yet');
+  assert.ok(!canRead('kilo'), 'Kilo has no events parser until its stream is captured');
 });
 
 test('every agent with a chat of its own can chat inside the screen', () => {
