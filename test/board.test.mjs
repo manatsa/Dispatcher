@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cards, jobLog } from '../src/board.mjs';
 import { acquire, setManage, raise, pauseJob, killJob, control, requests } from '../src/orchestrate.mjs';
+import { NO_NEXT } from '../src/flow.mjs';
 
 // A Dispatcher home with hand-written run dirs, so the board can be read without starting an agent.
 function homeWith(runs) {
@@ -255,6 +256,21 @@ test('a managed job shows its overlay: a request makes it wait, a pause shows pa
   pauseJob('100005-mng');
   c = cards().find((x) => x.id === '100005-mng');
   assert.equal(c.state, 'waits', 'an open request should outrank a pause'); // request still open
+});
+
+test('a self-driving job re-running a step that ended early reads as driving, not a red "Stopped"', () => {
+  // The last step on disk ended early (NO_NEXT) while the owner is still alive: drive() is mid auto-retry.
+  // The card must not flash red / pop attention on a job that is actually recovering on its own.
+  homeWith({ '100020-retry': { task: 'Build it', project: '/tmp/x', steps: [
+    { role: 'builder', worker: 'claude', ok: true, handover: 'did step one\nNext: build' },
+    { role: 'builder', worker: 'claude', ok: false, why: NO_NEXT },
+  ] } });
+  const h = acquire('100020-retry'); // hold the owner lock in-process, so the job reads as driving
+  setManage(h, { goal: 'ship', mode: 'solo' });
+  const c = cards().find((x) => x.id === '100020-retry');
+  assert.notEqual(c.state, 'failed', 'a driving NO_NEXT retry must not read as failed');
+  assert.ok(!c.attention, 'an auto-recovering retry must not pop attention');
+  assert.equal(c.color, 'green', 'it should read as driving');
 });
 
 test('the CLI "board" command lists managed jobs and leaves ad-hoc ones out', () => {

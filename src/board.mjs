@@ -6,7 +6,7 @@ import { home, load, alive, chunk } from './run.mjs';
 import { taskOf, WORDS as LABEL } from './tasks.mjs';
 import { clean, cleanLines } from './keys.mjs';
 import { signOf, newestOf } from './pulse.mjs';
-import { whereTo } from './flow.mjs';
+import { whereTo, NO_NEXT } from './flow.mjs';
 import { isManaged, manageOf, control, requests, ownerOf, latched, blockReason, budgetBlock, retryable, doesFor, lastHandover, failedSeat } from './orchestrate.mjs';
 
 // One word per state, and the colour family a card wears. Kept here, not in the engine's core,
@@ -94,6 +94,11 @@ function card(t) {
   const owner = drivable ? ownerOf(o.id) : null;
   const driving = !!owner && alive(owner.pid) && Date.now() < (owner.lease ?? 0);
   if (managed && m === null) { state = 'failed'; label = 'Overlay unreadable'; color = 'red'; update = 'The job overlay cannot be read, so the job is held.'; attention = true; }
+  // A self-driving job whose last step ended early (no handover line) while its owner is still live is
+  // mid auto-retry (orchestrate's drive re-runs a NO_NEXT step up to RETRIES), so it reads as driving, not
+  // failed — a transient early exit must not flash the card red. Once drive() gives up it releases the
+  // owner, so this never masks a job that is genuinely stuck failing.
+  else if (drivable && base === 'failed' && driving && o.why === NO_NEXT && !latched() && !c.stop) { state = 'running'; label = 'Driving itself'; color = 'green'; attention = false; }
   else if (drivable && base !== 'failed') {
     if (latched()) { state = 'paused'; label = 'Held by the kill switch'; color = 'blue'; update = 'All jobs are stopped. Resume to go on.'; }
     else if (c.stop) { state = 'paused'; label = 'Stopped'; color = 'slate'; update = 'Stopped. Revive to go on.'; }

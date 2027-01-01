@@ -8,7 +8,7 @@ import { crew, lastLine, load, note, place, said, standing, step } from './run.m
 
 const TIMES = 3; // the same step for one task: more of it means the plan is wrong, and not the work
 export const NO_NEXT = 'did not say which step comes next'; // a worker ended its turn without finishing or naming the next step
-export const RETRIES = 2; // a step that ends this way is re-run this many extra times before it waits for the person
+export const RETRIES = 2; // in one drive, steps that end this way are re-run this many extra times in total before it waits for the person
 // One role for a step. With several, the page doesn't say whether each of them does it or any one, so a person starts those.
 // A step a worker can take: one role that edits or reviews, or two-or-more roles that ALL only read
 // (a crew of reviewers run at once). A multi-role step where any role would write is not auto-workable.
