@@ -10,7 +10,7 @@ import { clean } from './keys.mjs';
 import { projectOf } from './live.mjs';
 import { within } from './read.mjs';
 import { called } from './talk.mjs';
-import { added, apart, discard, find, home, keep, keepNew, keepLatest, kept, lives, nameHeld, own, signInOf, tail, whereIs, workers } from './run.mjs';
+import { added, apart, discard, find, home, keep, keepNew, kept, lives, nameHeld, own, signInOf, tail, whereIs, workers } from './run.mjs';
 import { presets } from './who.mjs';
 import os from 'node:os';
 
@@ -267,10 +267,11 @@ export async function askAccount(a, now = Date.now(), first = () => {}) {
   // Asked, and no answer about its limits this time: what it said before still stands, with its age.
   if (!limits.length && a.limits.length) return clean({ ...a, state: 'in', plan: plan ?? a.plan, counting: false });
   const main = limits.find((l) => l.main);
-  // Keep the NEWEST reading of the hour, not the first: a forced re-ask right after a step spent quota
-  // must replace an earlier, lower reading this hour, or a handover would never see the account is full.
-  if (main) try { keepLatest(path.join(own('usage'), a.name), `${new Date(now).toISOString().slice(0, 13)}.json`, String(main.used)); } catch { /* best effort; the gate uses whatever readings exist */ }
-  if (limits.length) try { keepLatest(path.join(own('limits'), a.name), `${new Date(now).toISOString().slice(0, 13)}.json`, JSON.stringify({ at: now, plan, limits: clean(limits) })); } catch { /* best effort */ }
+  // One append-only file per reading (full timestamp), so a forced re-ask right after a step spent quota
+  // is kept as a NEWER reading the gate and handover see — not dropped because an earlier, lower reading
+  // already sat under the same hour. readingsOf/pastOf read the newest, so the freshest value wins.
+  if (main) try { keepNew(path.join(own('usage'), a.name), `${new Date(now).toISOString()}.json`, String(main.used)); } catch { /* best effort; two readings in one millisecond — the gate uses whatever readings exist */ }
+  if (limits.length) try { keepNew(path.join(own('limits'), a.name), `${new Date(now).toISOString()}.json`, JSON.stringify({ at: now, plan, limits: clean(limits) })); } catch { /* best effort */ }
   return clean({ ...a, state: 'in', plan, limits, past: pastOf(a.name), readings: readingsOf(a.name, now), at: now, counting: false });
 }
 
