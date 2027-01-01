@@ -23,10 +23,15 @@ export function homeOf(root, { readInside, HOMES, isFactory }) {
 
 // The workflow pages a project has on disk now, whether or not a job can run them — listed from the
 // directory, not flowsOf, since a faulty or non-runnable one is exactly what a person opens to edit.
-export function listWorkflows(root, home, _eng) {
+export function listWorkflows(root, home, eng) {
   const dir = path.join(root, home, 'workflows');
+  // A symlinked workflows folder or file (a cloned repo can carry one) must never let a read escape the
+  // project: place() resolves real paths, like the save path and the engine's put, so a file that points
+  // outside is dropped and its bytes never reach the renderer. lstat drops a symlink even without eng.
+  const inside = (rel) => !eng?.place || eng.place(root, rel) !== 'outside';
+  if (!inside(`${home}/workflows`)) return [];
   let names = [];
-  try { names = fs.readdirSync(dir).filter((f) => FILE.test(f) && fs.statSync(path.join(dir, f)).isFile()); } catch { /* no workflows dir yet */ }
+  try { names = fs.readdirSync(dir).filter((f) => FILE.test(f) && !fs.lstatSync(path.join(dir, f)).isSymbolicLink() && fs.statSync(path.join(dir, f)).isFile() && inside(`${home}/workflows/${f}`)); } catch { /* no workflows dir yet */ }
   // Real bytes, not the audit's line-truncated read: the editor must round-trip the file exactly.
   return names.sort().map((file) => ({ file, id: idOf(file), text: fs.readFileSync(path.join(dir, file), 'utf8') }));
 }

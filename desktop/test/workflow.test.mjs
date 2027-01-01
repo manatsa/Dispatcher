@@ -69,6 +69,17 @@ test('listWorkflows shows pages on disk, runnable or not', () => {
   assert.match(list[0].text, /## Think/);
 });
 
+test('listWorkflows never follows a symlink out of the project (no external bytes to the renderer)', () => {
+  const d = noWorkflow();
+  write(d, 'factory/workflows/real.md', '---\nname: Real\n---\n## Think\n- By: lead\n');
+  const secret = path.join(os.tmpdir(), `wf-secret-${Date.now()}.txt`);
+  fs.writeFileSync(secret, 'API_KEY=sk-DEADBEEF01234567\n');
+  fs.symlinkSync(secret, path.join(d, 'factory/workflows/leak.md')); // a .md symlink pointing outside the project
+  const list = listWorkflows(d, 'factory', eng);
+  assert.deepEqual(list.map((w) => w.file), ['real.md'], 'the external symlink is not listed');
+  assert.ok(!JSON.stringify(list).includes('sk-DEADBEEF'), 'no external file contents leak into the result');
+});
+
 test('saving a workflow writes it and reports whether a job can run it', () => {
   const d = noWorkflow();
   const text = '---\nname: Quick\ndoes: a\nstarts: b\ndone: c\n---\n## Build\n- By: builder\n## Read\n- By: reviewer\n';
