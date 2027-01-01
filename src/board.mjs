@@ -89,7 +89,7 @@ function card(t) {
   // The orchestration overlay: a managed job may be driving, paused, stopped, or waiting on a
   // request. It only adds to what the step records already say; it never contradicts a failure.
   const m = managed ? manageOf(o.id) : null;
-  const reqs = drivable ? requests(o.id).map((r) => ({ reqId: r.reqId, kind: r.kind, text: h(r.text).slice(0, 300), options: r.options, revision: r.revision })) : [];
+  const reqs = drivable ? requests(o.id).map((r) => ({ reqId: r.reqId, kind: r.kind, text: h(r.text).slice(0, 2000), options: r.options, revision: r.revision })) : [];
   const c = drivable ? control(o.id) : {};
   const owner = drivable ? ownerOf(o.id) : null;
   const driving = !!owner && alive(owner.pid) && Date.now() < (owner.lease ?? 0);
@@ -132,7 +132,7 @@ function card(t) {
     branch: o.branch ?? null,
     since: o.since ?? null,
     verdict: o.verdict ?? null,
-    ask: o.ask ? h(o.ask).slice(0, 300) : null,
+    ask: o.ask ? h(o.ask).slice(0, 2000) : null, // the question dialog shows it in full; the card ellipsizes its own line
     // Each step the drawer turns into a collapsible log section. `n` addresses its files; `crew` gives
     // one section per reviewer of a joined step; `why` is the reason a finished step failed.
     steps: o.steps.map((s) => ({
