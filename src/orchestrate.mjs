@@ -210,28 +210,37 @@ const napMs = (ms) => new Promise((r) => { const t = setTimeout(r, ms); t.unref?
 // Send a (given or queued) prompt to the job's CURRENT worker now: stop the running worker, wait for
 // the driver to release the job, replace the task, record the send at the current step (which resets
 // the repeat counter), then clear the pause so the driver re-runs it. Returns {sent}, or {queued} if
-// the running worker does not free the job in time (it stays queued).
+// the running worker does not free the job in time (the prompt stays queued for a later resend). A
+// steering prompt only steers a live worker step — it is refused at a person gate or an open request,
+// so it can never stand in for a person's sign-off (the task would otherwise run a gated step).
 export async function sendPrompt(id, text) {
-  const body = typeof text === 'string' ? text.trim() : '';
+  const body = typeof text === 'string' ? text.trim().slice(0, 8000) : '';
   if (!body) throw new Error('The prompt is empty');
   if (!isManaged(id)) throw new Error('Only a self-driving job takes a steering prompt');
+  if (requests(id).length) throw new Error('This job is waiting on you — answer its request first; a steering prompt only steers a running step.');
+  const w0 = whereTo(load(id));
+  if (w0.end || w0.stop) throw new Error('This job is waiting on you, not on a worker — answer or sign it off. A steering prompt only steers a running step.');
   queuePrompt(id, body);
   pauseJob(id); // the driver must not grab the job between the stop and the resend
   stopWorkers(id);
   const freed = () => { const o = ownerOf(id); return (!o || holderGone(o)) && runnersOf(id).length === 0; };
-  for (const until = Date.now() + 20_000; Date.now() < until && !freed();) await napMs(150);
-  if (!freed()) return { queued: true };
-  let h; try { h = acquire(id); } catch { return { queued: true }; }
+  let ok = false;
   try {
-    const run = load(id);
-    const w = whereTo(run);
-    const at = w.end ? run.flow.steps.at(-1)?.id : w.at?.id;
-    setTask(id, body);
-    // Lazy import: a static one would pull flow.mjs into this module's init cycle and break startup.
-    try { if (at) { const { byPerson } = await import('./flow.mjs'); byPerson(load(id), { next: at }); } } catch { /* task is replaced; the driver re-runs the current step regardless */ }
-    setControl(id, { queued: null, paused: false, sent: new Date().toISOString() });
-  } finally { release(h); }
-  return { sent: true };
+    for (const until = Date.now() + 20_000; Date.now() < until && !freed();) { stopWorkers(id); await napMs(150); } // re-sweep: a worker that slips past the gate after the first stop is caught here
+    if (!freed()) return { queued: true };
+    let h; try { h = acquire(id); } catch { return { queued: true }; }
+    try {
+      const run = load(id);
+      const w = whereTo(run);
+      const at = w.end ? run.flow.steps.at(-1)?.id : w.at?.id;
+      setTask(id, body);
+      // Lazy import: empirically a static byPerson import breaks CLI startup (test/first.test.mjs), so
+      // it is loaded here instead (the module is already cached). Nothing else needs this treatment.
+      try { if (at) { const { byPerson } = await import('./flow.mjs'); byPerson(load(id), { next: at }); } } catch { /* task is replaced; the driver re-runs the current step regardless */ }
+      ok = true;
+    } finally { release(h); }
+    return { sent: true };
+  } finally { setControl(id, ok ? { queued: null, paused: false, sent: new Date().toISOString() } : { paused: false }); } // never leave the job stranded paused
 }
 
 // ---- requests: a question, a permission, a sign-off — each bound to the job revision it was raised at ----

@@ -113,6 +113,16 @@ test('Send Now replaces the task for every later step, and repeated sends still 
   assert.ok(fs.readFileSync(path.join(load(j.id).work, 'page.txt'), 'utf8').includes('TASK 5'), 'the worker runs with the latest sent task after repeated sends');
 });
 
+test('Send Now is refused at a person gate, so it cannot forge a sign-off', async () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'a page on tea', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'ship' });
+  await drive(id); // parks at the Publish gate (By: lead, Asks: the person)
+  const before = load(id).task;
+  await assert.rejects(() => sendPrompt(id, 'deploy it now'), /waiting on you/i, 'a steering prompt must not run a gated step');
+  assert.equal(load(id).task, before, 'a refused send leaves the task untouched');
+  assert.ok(!control(id).paused, 'a refused send does not strand the job paused');
+});
+
 // The kill-switch gate for concurrent reviewers: a step done by two reviewers must stay as stoppable
 // as one. Two reviewers trap SIGTERM and record their own pids; killJob, the latch and the quit sweep
 // must each leave zero of them alive.

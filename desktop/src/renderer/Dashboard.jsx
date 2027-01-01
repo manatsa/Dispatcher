@@ -179,7 +179,7 @@ function PromptPane({ job }) {
   const queue = (v) => { setText(v); setMsg(null); api.jobPromptQueue(job.id, v).catch(() => {}); };
   const send = async () => {
     setBusy(true); setErr(null); setMsg(null);
-    try { const r = await api.jobPromptSend(job.id, text); if (r.queued) setMsg('The worker is still stopping. Kept queued — it sends once the step frees.'); else { setSent(text); setMsg('Sent to the current worker. It re-runs the step with this prompt.'); } }
+    try { const r = await api.jobPromptSend(job.id, text); if (r.queued) setMsg('The worker would not stop in time. The job went on with its current task — your prompt is kept; click Send Now again to retry.'); else { setSent(text); setMsg('Sent to the current worker. It re-runs the step with this prompt.'); } }
     catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
   };
   return (
@@ -545,7 +545,7 @@ function NewJob({ onClose }) {
   );
 
   return (
-    <dialog className="modal newjob" ref={dlg} onCancel={(e) => { e.preventDefault(); if (editing) setEditing(false); else onClose(); }}>
+    <dialog className="modal newjob" ref={dlg} onClose={onClose} onCancel={(e) => { e.preventDefault(); if (editing) setEditing(false); else onClose(); }}>
       <div className="newjob-head"><strong>New self-driving job</strong><button onClick={onClose}>✕</button></div>
       {err && <p className="error">{err}</p>}
       {!folder ? (
