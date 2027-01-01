@@ -380,7 +380,7 @@ function askPermission(id, worker, classes, phrase) {
 // A worker's account rows: the one named for the worker (accounts() is built from workers()), else any
 // for its agent. Only rows that meter an LLM account (`can`) matter — a plain command tool drains none.
 export function accountsFor(worker, rows = accounts()) {
-  const named = rows.filter((a) => a.name === worker.name);
+  const named = rows.filter((a) => a.name === (worker.of ?? worker.name)); // a preset draws on one named account (`of`); match it, not every account of the agent
   return (named.length ? named : worker.agent ? rows.filter((a) => a.agent === worker.agent) : []).filter((a) => a.can);
 }
 const CAP_FRESH = 6 * 60 * 60 * 1000;

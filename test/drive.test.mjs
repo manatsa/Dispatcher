@@ -777,6 +777,16 @@ test('capacityOf reads account headroom, and exempts a tool with no metered acco
   assert.equal(capacityOf({ name: 'tool' }, [{ name: 'tool', can: false, state: 'in', limits: [], at: now }], now), 'exempt', 'a non-metered tool is exempt');
 });
 
+test('a preset measures the one account it draws on (of), not every account of its agent', () => {
+  const now = Date.now();
+  const fast = { name: 'fast', of: 'work', agent: 'claude' }; // a preset pinned to the "work" account
+  const rows = [
+    { name: 'work', agent: 'claude', can: true, state: 'in', limits: [{ main: true, used: 99 }], at: now },
+    { name: 'personal', agent: 'claude', can: true, state: 'in', limits: [{ main: true, used: 10 }], at: now },
+  ];
+  assert.equal(capacityOf(fast, rows, now), 'full', 'full on its own account (work), even though a sibling account has room');
+});
+
 test('claimHeadroom keeps a reserve so concurrent jobs cannot all drain one account', () => {
   rig(WRITE, REVIEW); // sets DISPATCHER_HOME
   const q = path.join(process.env.DISPATCHER_HOME, 'queue');
