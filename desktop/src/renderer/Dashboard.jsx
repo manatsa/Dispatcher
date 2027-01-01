@@ -3,6 +3,21 @@ import { createPortal } from 'react-dom';
 
 const api = window.dispatcher;
 
+// A render error in one job card must never blank the whole board (there is no other error boundary,
+// so an uncaught throw unmounts the entire app). This catches it, shows the error in that card's place
+// so it can be read and reported, and clears itself when the job next changes (resetKey = job.revision),
+// so a transient bad frame of live data recovers on the next poll instead of staying broken.
+class CardBoundary extends React.Component {
+  constructor(p) { super(p); this.state = { err: null, key: p.resetKey }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  static getDerivedStateFromProps(props, state) { return props.resetKey !== state.key ? { err: null, key: props.resetKey } : null; }
+  componentDidCatch(err, info) { try { console.error('job card render failed', this.props.jobId, err, info?.componentStack); } catch {} }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return <div className="card broken-card"><p className="error">This card hit a display error and was skipped — it should recover on the next update. {String(this.state.err.message ?? this.state.err)}</p></div>;
+  }
+}
+
 // Five round progress dots for a card: filled up to the step the job is at, the current one flicking,
 // the rest empty. Colours run deep-red, red, amber, bright-yellow, green. A job with no plan (no
 // workflow, so no progress) runs them as a chase-blink loader instead.
@@ -291,7 +306,7 @@ function JobControls({ job }) {
           </div>
         </div>
       ))}
-      {job.ask && job.requests.length === 0 && (
+      {job.ask && !job.requests?.length && (
         <form className="ask-box" onSubmit={(e) => { e.preventDefault(); if (text.trim()) run(async () => { await api.jobSay(job.id, text.trim()); setText(''); }); }}>
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Answer this question…" />
           <button className="pick" disabled={busy || !text.trim()}>Send</button>
@@ -542,13 +557,14 @@ export default function Dashboard({ onSelect } = {}) {
         )}
         <div className={`board ${view}`} ref={host}>
           {order.map((job) => (
-            <JobCard
-              key={job.id}
-              job={job}
-              open={openId === job.id}
-              balloon={popped.has(job.id)}
-              onToggle={() => selectJob(job)}
-            />
+            <CardBoundary key={job.id} jobId={job.id} resetKey={job.revision}>
+              <JobCard
+                job={job}
+                open={openId === job.id}
+                balloon={popped.has(job.id)}
+                onToggle={() => selectJob(job)}
+              />
+            </CardBoundary>
           ))}
         </div>
       </div>
