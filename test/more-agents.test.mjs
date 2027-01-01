@@ -22,6 +22,21 @@ test('OpenCode and Kilo run headless: builder auto-approves, reviewer is the rea
     assert.deepEqual(run.builder, ['run', '--auto', '{task}']);
     assert.deepEqual(run.reviewer, ['run', '--agent', 'plan', '{task}']);
     assert.ok(!run.reviewer.includes('--auto'), `${id} reviewer must not auto-approve — it would escape the plan agent's read-only bar`);
+    assert.deepEqual(run.events, ['--format', 'json'], `${id} streams headless JSON events for the live activity log`);
+  }
+});
+
+test('OpenCode and Kilo seat as speaking workers, so their live activity is read from .out', async () => {
+  const { canRead } = await import('../src/events.mjs');
+  const { workers } = await import('../src/run.mjs');
+  for (const id of ['opencode', 'kilo']) {
+    assert.ok(canRead(id), `${id} needs an events parser for its headless stream to be read`);
+  }
+  // A headless worker carries speaks = its id, so run.mjs writes and reads its `.out`.
+  const seated = workers(AGENTS, process.cwd());
+  for (const id of ['opencode', 'kilo']) {
+    const w = seated.find((x) => x.name === id);
+    if (w) assert.equal(w.speaks, id, `${id} seated as a worker must stream events`);
   }
 });
 

@@ -139,7 +139,8 @@ test('a running structured-output worker shows live activity from its .out event
   const r = jobLog('live-out', 0);
   assert.equal(r.file, 'out', 'a speaking worker is read from its .out events, not a blank .md/.log');
   assert.ok(r.running, 'the step is running');
-  assert.ok(r.text.includes('Adding a cache layer'), `live words not shown: ${JSON.stringify(r.text)}`);
+  assert.ok(r.items.some((i) => i.t === 'text' && i.text.includes('Adding a cache layer')), `live words not shown: ${JSON.stringify(r.items)}`);
+  assert.ok(r.items.some((i) => i.t === 'tool'), 'the tool step shows as its own foldable item');
 });
 
 test('a crashed reviewer reads as failed at once, while a sibling still runs', () => {
@@ -185,7 +186,7 @@ test('a finished, failed speaking worker still shows its .out activity (not a bl
   });
   const r = jobLog('done-out', 0);
   assert.equal(r.file, 'out', 'speaks is read from .start, so a finished step still renders its events');
-  assert.ok(r.text.includes('Halfway through the cache'), `the activity trail was lost: ${JSON.stringify(r.text)}`);
+  assert.ok(r.items.some((i) => i.t === 'text' && i.text.includes('Halfway through the cache')), `the activity trail was lost: ${JSON.stringify(r.items)}`);
 });
 
 test('a user-stopped step is carried as stopped, so the drawer need not call it failed', () => {
@@ -215,7 +216,17 @@ test('live activity is more than a 20-event window', () => {
     '0.out': evs,
   });
   const r = jobLog('many', 0);
-  assert.ok(r.text.split('\n').filter(Boolean).length > 20, `only ${r.text.split('\n').filter(Boolean).length} of 30 events shown`);
+  assert.ok(r.items.length > 20, `only ${r.items.length} of 30 events shown`);
+});
+
+test('a file change in the feed is a foldable hunk with secrets hidden', () => {
+  rawHome('feed-diff', {
+    '0.start': JSON.stringify({ n: 0, role: 'builder', worker: 'claude-code', speaks: 'claude-code', ...RUNNING }),
+    '0.out': JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', id: 'e1', input: { file_path: '/p/app.js', old_string: 'const x = 1', new_string: 'const key = "sk-ABCDEFGHIJKLMNOP1234"' } }] } }) + '\n',
+  });
+  const d = jobLog('feed-diff', 0).items.find((i) => i.t === 'diff');
+  assert.ok(d && d.body, 'the edit shows as a foldable diff item with a hunk body');
+  assert.ok(!d.body.includes('sk-ABCDEFGHIJKLMNOP1234'), `a secret leaked into the diff hunk: ${d.body}`);
 });
 
 test('a log that merely contains "rate limit exceeded" raises no alarm', () => {

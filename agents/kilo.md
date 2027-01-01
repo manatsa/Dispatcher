@@ -22,6 +22,11 @@ built-in `plan` agent for the reviewer (no `--auto`), which plans without editin
 mode is not an inviolable sandbox — a person's own config can loosen it — so, as with every reviewer,
 Dispatcher is what enforces read-only: it rejects a review whose worker changed the tree.
 
+`--format json` (the `events` flag, verified against `kilo run --help` 7.8.40 on 2027-01-01, whose options match
+`opencode` exactly) makes the run print its raw JSON events for the live activity log. As a fork, Kilo emits the
+same event shape as OpenCode, so Dispatcher reads it with the OpenCode parser. No end-to-end run was captured
+here: the free providers Kilo was signed in to did not return output within the test window.
+
 ## What the audit reads
 
 ```json
@@ -29,7 +34,7 @@ Dispatcher is what enforces read-only: it rejects a review whose worker changed 
   "id": "kilo",
   "name": "Kilo Code",
   "command": "kilo",
-  "run": { "builder": ["run", "--auto", "{task}"], "reviewer": ["run", "--agent", "plan", "{task}"] },
+  "run": { "builder": ["run", "--auto", "{task}"], "reviewer": ["run", "--agent", "plan", "{task}"], "events": ["--format", "json"] },
   "install": { "unix": "npm install -g @kilocode/cli", "windows": "npm install -g @kilocode/cli" },
   "docs": "https://kilo.ai/docs/cli",
   "uses": ["(^|/)kilo\\.jsonc?$", "(^|/)\\.kilo(code)?/", "(^|/)\\.kilocodemodes$"],

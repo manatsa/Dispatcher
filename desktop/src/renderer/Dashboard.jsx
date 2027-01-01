@@ -90,8 +90,22 @@ function Sparkline({ steps }) {
 // One collapsible log section: the activity of a single agent run — a step, or one reviewer `k` of a
 // joined step. It polls its own stream (fast while the agent works, to read near real-time), replaces
 // on a live `.out` snapshot and appends on a byte stream, and stops once a finished section hits EOF.
+// One activity entry: a tool step or a file change the agent shows in its own feed, foldable like there.
+// A file change opens to its hunk; a message is shown as text; a tool step is a single row.
+function FeedItem({ it }) {
+  if (it.t === 'tool') return <div className={`act tool ${it.state || ''}`}>⚙ {it.what}</div>;
+  if (it.t === 'error') return <div className="act err">⚠ {it.text}</div>;
+  if (it.t === 'diff') return <details className="act diff"><summary>✏ {it.file}</summary><pre className="hunk">{it.body}</pre></details>;
+  return <div className={`act text ${it.live ? 'live' : ''}`}>{it.text}</div>;
+}
+function ActivityFeed({ items }) {
+  if (!items.length) return <span className="muted">Waiting for activity…</span>;
+  return <>{items.map((it, i) => <FeedItem key={i} it={it} />)}</>;
+}
+
 function LogSection({ jobId, n, k, running }) {
   const [log, setLog] = useState('');
+  const [items, setItems] = useState(null); // non-null: a headless worker's foldable event feed; null: a byte log
   const [err, setErr] = useState(null);
   const cur = useRef({ file: null, next: 0 });
   const settled = useRef(false);
@@ -99,7 +113,7 @@ function LogSection({ jobId, n, k, running }) {
   const atBottom = useRef(true);
 
   useEffect(() => {
-    cur.current = { file: null, next: 0 }; settled.current = false; setLog(''); setErr(null);
+    cur.current = { file: null, next: 0 }; settled.current = false; setLog(''); setItems(null); setErr(null);
     let alive = true, busy = false, timer = null;
     const tick = async () => {
       if (busy || !alive || settled.current) return; busy = true;
@@ -107,7 +121,8 @@ function LogSection({ jobId, n, k, running }) {
         const r = await api.jobLog(jobId, cur.current.next, n, k ?? undefined);
         if (!alive) return;
         if (r.error) { setErr(r.error); settled.current = true; return; }
-        if (r.file === 'out') { setLog(r.text); cur.current = { file: 'out', next: 0 }; if (!r.running) settled.current = true; return; } // live event snapshot: replace; a finished/cut-off .out won't change, so stop
+        if (r.file === 'out') { setItems(r.items || []); cur.current = { file: 'out', next: 0 }; if (!r.running) settled.current = true; return; } // headless feed snapshot: replace; a finished/cut-off .out won't change, so stop
+        setItems(null); // a byte source (.log/.md): plain text, not a feed
         if (cur.current.file !== null && r.file !== cur.current.file) { setLog(''); cur.current = { file: r.file ?? null, next: 0 }; return; } // source switched (.log → handover .md): re-read it from the start next poll, don't read .md at the .log offset
         if (r.file !== cur.current.file) setLog(r.text || ''); else if (r.text) setLog((l) => l + r.text); // first read of a source vs. appending more of it
         cur.current = { file: r.file ?? cur.current.file, next: r.next };
@@ -120,12 +135,12 @@ function LogSection({ jobId, n, k, running }) {
     return () => { alive = false; clearInterval(timer); };
   }, [jobId, n, k, running]);
 
-  useLayoutEffect(() => { const el = body.current; if (el && atBottom.current) el.scrollTop = el.scrollHeight; }, [log]);
+  useLayoutEffect(() => { const el = body.current; if (el && atBottom.current) el.scrollTop = el.scrollHeight; }, [log, items]);
   const onScroll = () => { const el = body.current; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; };
 
   return (
     <div className="log" ref={body} onScroll={onScroll}>
-      {err ? <span className="error">{err}</span> : (log || <span className="muted">Waiting for activity…</span>)}
+      {err ? <span className="error">{err}</span> : items ? <ActivityFeed items={items} /> : (log || <span className="muted">Waiting for activity…</span>)}
     </div>
   );
 }

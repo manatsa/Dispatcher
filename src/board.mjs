@@ -15,16 +15,20 @@ const COLOR = { new: 'slate', running: 'green', failed: 'red', asks: 'amber', wa
 const h = (s) => clean(String(s ?? ''));
 const line = (s) => (h(s).split('\n').find((l) => l.trim()) ?? '').trim().slice(0, 120);
 
-// The activity of a structured-output (headless) worker: its events (the `.out` file) rendered to the
-// same feed the agent shows — each message and each tool step, in order — as plain, key-safe text,
-// recomputed each poll. The raw `.out` is never shown; only these derived lines, run through the
-// multi-line key redactor so a secret spanning lines is still hidden.
-function liveLines(file, agent, folder) {
+// The activity of a structured-output (headless) worker: its events (the `.out` file) as the same
+// feed the agent shows — each message and tool step in order — so the drawer can fold them like the
+// agent does. Every field is key-safe (run through the redactors), and the raw `.out` is never sent;
+// only these derived items. A file change keeps its hunk as a foldable body.
+function liveItems(file, agent, folder) {
   const { items, live, error } = newestOf(file, agent, folder);
-  const parts = items.map((i) => (i.kind === 'diff' ? `✏ ${i.file}` : i.kind === 'did' ? `⚙ ${i.what}` : i.text)).filter((s) => s && String(s).trim());
-  if (live && live.trim()) parts.push(live.trim());
-  if (error) parts.push(`⚠ ${error}`);
-  return cleanLines(parts.join('\n'));
+  const feed = items.map((i) => {
+    if (i.kind === 'diff') return { t: 'diff', file: h(i.file), body: cleanLines([...(i.minus ?? []).map((l) => `- ${l}`), ...(i.plus ?? []).map((l) => `+ ${l}`)].join('\n')), state: i.state ?? null };
+    if (i.kind === 'did') return { t: 'tool', what: h(i.what), state: i.state ?? null };
+    return { t: 'text', text: cleanLines(String(i.text ?? '')) };
+  }).filter((i) => (i.t === 'text' ? i.text.trim() : i.t === 'tool' ? i.what.trim() : true));
+  if (live && live.trim()) feed.push({ t: 'text', text: cleanLines(live), live: true });
+  if (error) feed.push({ t: 'error', text: line(error) });
+  return feed;
 }
 
 // A live pulse per working agent, from real signs: whether it has finished (its done line is in), and
@@ -198,7 +202,7 @@ export function jobLog(id, offset = 0, step, member) {
   // A headless worker's whole feed lives in `.out` (its handover `.md` is only the final message, and
   // is empty on error), so read `.out` throughout — running and finished — to show all of its activity.
   if (speaks && fs.existsSync(out)) {
-    return { text: liveLines(out, speaks, t.work), next: 0, file: 'out', ...base };
+    return { items: liveItems(out, speaks, t.work), next: 0, file: 'out', ...base };
   }
   if (!sel && !mem && !fs.existsSync(md) && !fs.existsSync(log) && (fs.existsSync(path.join(t.at, `${n}.0.md`)) || fs.existsSync(path.join(t.at, `${n}.0.log`)))) { md = path.join(t.at, `${n}.0.md`); log = path.join(t.at, `${n}.0.log`); }
   // `which` names the source so the caller can reset its offset when the step hands over from

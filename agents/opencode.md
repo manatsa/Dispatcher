@@ -9,6 +9,10 @@ reviewer (no `--auto`, so a permission it would ask about is rejected, not appro
 Plan mode is not an inviolable sandbox — a person's own opencode config can loosen it — so, as with every
 reviewer, Dispatcher is what enforces read-only: it rejects a review whose worker changed the tree.
 
+`--format json` (the `events` flag, verified against `opencode run --help` 1.19.3 on 2027-01-01) makes the run
+print its raw JSON events, which Dispatcher reads for the live activity log. It is the same format `chat.ask`
+already uses. An end-to-end run was not captured here because this machine had no opencode credentials.
+
 | The standard asks for | In OpenCode |
 |---|---|
 | Instructions | `AGENTS.md`. In a folder without one it reads `CLAUDE.md`. |
@@ -28,7 +32,7 @@ reviewer, Dispatcher is what enforces read-only: it rejects a review whose worke
   "id": "opencode",
   "name": "OpenCode",
   "command": "opencode",
-  "run": { "builder": ["run", "--auto", "{task}"], "reviewer": ["run", "--agent", "plan", "{task}"] },
+  "run": { "builder": ["run", "--auto", "{task}"], "reviewer": ["run", "--agent", "plan", "{task}"], "events": ["--format", "json"] },
   "chat": { "model": "--model", "models": [], "list": ["models"], "ask": { "first": ["run", "--format", "json"], "next": ["run", "--format", "json", "--session", "{session}"] } },
   "install": { "unix": "npm install -g opencode-ai", "windows": "npm install -g opencode-ai" },
   "docs": "https://opencode.ai/docs/",
