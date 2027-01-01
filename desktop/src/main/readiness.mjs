@@ -124,17 +124,27 @@ export function commit(folder, { git }, message) {
   const scope = subdir || '.';
   const add = run(git, root, ['add', '-A', '--', scope, ...NO_DEPS]);
   if (add.status !== 0) throw new Error(`git add failed: ${(add.stderr ?? '').trim() || line(add)}`);
-  const staged = zsplit(run(git, root, ['diff', '--cached', '--name-only', '-z']).stdout);
+  // Only the picked sub-tree, never a dependency/build path and never a file already staged outside the
+  // pick (a person's unrelated work). The preview scopes this way; the commit must too.
+  const inScope = (p) => !subdir || p === subdir || p.startsWith(`${subdir}/`);
+  const isDep = (p) => p.split('/').some((seg) => DEP_DIRS.includes(seg));
+  const unstage = (ps) => ps.length && run(git, root, head ? ['reset', '-q', 'HEAD', '--', ...ps] : ['rm', '--cached', '-q', '--', ...ps]);
+  const staged = zsplit(run(git, root, ['diff', '--cached', '--name-only', '-z']).stdout).filter((p) => inScope(p) && !isDep(p));
   const excluded = staged.filter(isSecret);
   const include = staged.filter((p) => !isSecret(p));
-  if (excluded.length) {
-    // Unstage the secrets so a pathspec-less commit never carries them: reset to HEAD when there is one,
-    // else drop them from the index of the unborn branch.
-    const un = head ? ['reset', '-q', 'HEAD', '--', ...excluded] : ['rm', '--cached', '-q', '--', ...excluded];
-    run(git, root, un);
-  }
+  unstage(excluded); // a secret is never committed — unstage it so it stays out of history
   if (!include.length) throw new Error('nothing to commit');
-  const c = run(git, root, [...identity(git, root), 'commit', '--no-verify', '--no-gpg-sign', '-m', message]);
+  let c;
+  if (subdir) {
+    // Name the picked files explicitly, so a file staged outside the pick stays staged and out of this
+    // commit. The list is a sub-tree, so it stays small however large the rest of the project is.
+    c = run(git, root, [...identity(git, root), 'commit', '--no-verify', '--no-gpg-sign', '-m', message, '--', ...include]);
+  } else {
+    // At the repo root the index (secrets now removed) is the whole pick; also drop any pre-staged
+    // dependency/build files, then a plain commit — keeping the argument list small on a big project.
+    unstage(zsplit(run(git, root, ['diff', '--cached', '--name-only', '-z']).stdout).filter(isDep));
+    c = run(git, root, [...identity(git, root), 'commit', '--no-verify', '--no-gpg-sign', '-m', message]);
+  }
   if (c.status !== 0) throw new Error(`git commit failed: ${(c.stderr ?? '').trim() || line(c)}`);
   return { head: line(run(git, root, ['rev-parse', 'HEAD'])), committed: include, excluded };
 }

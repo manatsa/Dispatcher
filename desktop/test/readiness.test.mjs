@@ -168,6 +168,33 @@ test('a subfolder pick only ever commits its own sub-tree, not a sibling', () =>
   assert.ok(!p.include.some((x) => x.startsWith('sibling/')), 'no sibling file is swept in');
 });
 
+test('a pre-staged sibling outside the pick is not swept into a subfolder commit, and stays staged', () => {
+  const d = tmp();
+  initCommit(d);
+  write(d, 'pick/mine.js', 'ok\n');
+  write(d, 'sibling/wip.js', 'ok\n');
+  git(d, ['add', 'sibling/wip.js']); // a person (or editor) already staged unrelated work
+  const r = commit(path.join(d, 'pick'), deps, 'set up pick');
+  const inCommit = git(d, ['ls-tree', '-r', '--name-only', 'HEAD']).stdout.trim().split('\n');
+  assert.ok(inCommit.includes('pick/mine.js'), 'the picked sub-tree is committed');
+  assert.ok(!inCommit.includes('sibling/wip.js'), 'the pre-staged sibling is NOT in the commit');
+  assert.ok(!r.committed.includes('sibling/wip.js'), 'and it is not reported as committed');
+  const stillStaged = git(d, ['diff', '--cached', '--name-only']).stdout.trim().split('\n');
+  assert.ok(stillStaged.includes('sibling/wip.js'), 'the sibling stays staged — unrelated work is preserved');
+});
+
+test('a subfolder commit works on an unborn branch and still scopes to the pick', () => {
+  const d = tmp();
+  git(d, ['init', '-b', 'main']); // no commit yet
+  write(d, 'pick/mine.js', 'ok\n');
+  write(d, 'sibling/wip.js', 'ok\n');
+  git(d, ['add', 'sibling/wip.js']);
+  const r = commit(path.join(d, 'pick'), deps, 'first');
+  const inCommit = git(d, ['ls-tree', '-r', '--name-only', 'HEAD']).stdout.trim().split('\n');
+  assert.deepEqual(inCommit, ['pick/mine.js'], 'only the pick is in the first commit');
+  assert.ok(r.committed.includes('pick/mine.js'));
+});
+
 test('isSecret matches credentials and keys but not src/secrets or .env.example', () => {
   for (const s of ['.env', 'prod.env', '.envrc', 'id_rsa', 'deploy_key', 'app.pem', '.aws/credentials', 'gcp-credentials.json', 'terraform.tfvars', 'firebase-adminsdk-x.json'])
     assert.ok(isSecret(s), `${s} should be a secret`);
