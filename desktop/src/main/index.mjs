@@ -326,11 +326,11 @@ app.whenReady().then(() => {
   ipcMain.handle('cli-add', async (_e, w) => {
     if (!w || typeof w !== 'object') throw new Error('bad worker');
     const { AGENTS } = await engine('agents.mjs');
-    const { withWorker, workersFile } = await engine('run.mjs');
+    const { withWorker, workersFile, own } = await engine('run.mjs');
     const split = (s) => String(s ?? '').trim().split(/\s+/).filter(Boolean);
     const obj = withWorker(AGENTS, { name: String(w.name ?? '').trim(), command: String(w.command ?? '').trim(), run: { builder: split(w.builder), reviewer: split(w.reviewer) } });
+    own('.'); // make the home (with its first-start marker) the engine's own way, before writing into it
     const file = workersFile();
-    fs.mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, `${JSON.stringify(obj, null, 2)}\n`, { mode: 0o600 });
     fs.renameSync(tmp, file);

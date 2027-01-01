@@ -4,8 +4,10 @@ How OpenCode does what [the standard](../STANDARD.md) asks. Checked against http
 the CLI run invocations and install package re-checked against `opencode` 1.19.3 on 2027-01-01.
 
 `opencode run --auto "<task>"` runs one task without a person (the builder); `opencode run --agent plan "<task>"`
-runs the built-in read-only `plan` agent, which "explores and plans without editing normal project files" — used
-for the reviewer. Like Claude Code's reviewer, plan mode turns off the edit tools but does not sandbox the shell.
+runs the built-in `plan` agent, which "explores and plans without editing normal project files" — used for the
+reviewer (no `--auto`, so a permission it would ask about is rejected, not approved, in a non-interactive run).
+Plan mode is not an inviolable sandbox — a person's own opencode config can loosen it — so, as with every
+reviewer, Dispatcher is what enforces read-only: it rejects a review whose worker changed the tree.
 
 | The standard asks for | In OpenCode |
 |---|---|
@@ -26,7 +28,6 @@ for the reviewer. Like Claude Code's reviewer, plan mode turns off the edit tool
   "id": "opencode",
   "name": "OpenCode",
   "command": "opencode",
-  "tested": "1.19.3",
   "run": { "builder": ["run", "--auto", "{task}"], "reviewer": ["run", "--agent", "plan", "{task}"] },
   "chat": { "model": "--model", "models": [], "list": ["models"], "ask": { "first": ["run", "--format", "json"], "next": ["run", "--format", "json", "--session", "{session}"] } },
   "install": { "unix": "npm install -g opencode-ai", "windows": "npm install -g opencode-ai" },

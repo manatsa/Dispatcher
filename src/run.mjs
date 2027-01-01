@@ -15,7 +15,8 @@ export const home = () => path.resolve(process.env.DISPATCHER_HOME ?? path.join(
 // An app may keep its program outside the PATH, so a worker can name the whole path. Never one inside the project.
 export const find = (command, dir) => {
   if (!path.isAbsolute(command)) return program(command, dir);
-  const inside = path.relative(fs.realpathSync.native(dir), fs.existsSync(command) ? fs.realpathSync.native(command) : command);
+  let top; try { top = fs.realpathSync.native(dir); } catch { top = path.resolve(dir); } // a dir that isn't there holds no program
+  const inside = path.relative(top, fs.existsSync(command) ? fs.realpathSync.native(command) : command);
   return fs.existsSync(command) && (inside.startsWith('..') || path.isAbsolute(inside)) ? command : null;
 };
 /** Where an agent is on this computer: on the PATH, where its installer puts it, or inside an app that brings it along. */
@@ -95,7 +96,8 @@ export function cliList(agents, dir = home()) {
     id: a.id, name: a.name, command: a.command, installed: !!whereIs(a, dir),
     runnable: !!a.run, seated: seated.has(a.id), docs: a.docs ?? null, install: a.install?.[plat] ?? null,
   }));
-  const custom = workers(agents, dir).filter((w) => !agents.some((a) => a.id === w.name)).map((w) => ({ name: w.name, command: w.command }));
+  // A custom worker has no `agent` (an agent-backed entry and a sign-in account both carry one).
+  const custom = workers(agents, dir).filter((w) => !w.agent).map((w) => ({ name: w.name, command: w.command }));
   return { known, custom, usesFile: fs.existsSync(path.join(home(), 'workers.json')) };
 }
 
@@ -111,7 +113,9 @@ export function withWorker(agents, w) {
     try { list = JSON.parse(fs.readFileSync(file, 'utf8')).workers; } catch { stop(`Can't read ${file} as JSON — fix or remove it before adding a worker`); }
     if (!Array.isArray(list)) stop(`${file} needs a "workers" list`);
   } else {
-    list = workers(agents, home()).map((x) => (x.agent ? { name: x.name, agent: x.agent } : { name: x.name, command: x.command, run: x.run }));
+    // Seed with the agents auto-detected here so they don't vanish, as {name, agent} — NOT the sign-in
+    // accounts from added(): those stay dynamic (workers() re-appends them), keeping their own env and path.
+    list = agents.filter((a) => a.run && whereIs(a, home())).map((a) => ({ name: a.id, agent: a.id }));
   }
   const entry = { name: w?.name, command: w?.command, run: { builder: w?.run?.builder, reviewer: w?.run?.reviewer } };
   const next = [...list, entry];
