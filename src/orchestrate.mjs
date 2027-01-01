@@ -275,7 +275,7 @@ export function resolve(id, reqId, decision, revision) {
 export function budgetBlock(run, m) {
   const b = m?.budget;
   if (!b) return null;
-  const steps = run.steps.reduce((t, s) => t + (s.crew?.length ?? 1), 0); // a crew step is one entry but ran N reviewers; each counts against the step budget, which is the cost cap
+  const steps = run.steps.filter((s) => s.role !== 'person').reduce((t, s) => t + (s.crew?.length ?? 1), 0); // a crew step is one entry but ran N reviewers; each counts against the step budget, which is the cost cap. A person step (an answer, a gate choice) spends no agent, so it never counts
   // The next step may be a crew of N: count it before it runs, so the gate (and the card) block at the
   // budget rather than letting a crew overshoot by N-1 and the driver spin on a silent permit refusal.
   // A card model (taskOf) carries crewAt; a live run (load) has the flow object, so derive it.

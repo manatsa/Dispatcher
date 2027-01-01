@@ -99,6 +99,7 @@ test('budgetBlock stops at the step and minute caps', () => {
   assert.match(budgetBlock({ steps: [{}, {}, {}] }, { budget: { steps: 3 } }), /step budget/);
   assert.match(budgetBlock({ steps: [{ seconds: 400 }] }, { budget: { minutes: 5 } }), /time budget/);
   assert.equal(budgetBlock({ steps: [] }, null), null);
+  assert.equal(budgetBlock({ steps: [{}, { role: 'person' }] }, { budget: { steps: 2 } }), null, 'a person step (a gate choice or answer) spends no agent, so it does not count against the worker-step budget');
 });
 
 test('blockReason reads kill, stop, pause, open requests and budget the same way the loop does', () => {
