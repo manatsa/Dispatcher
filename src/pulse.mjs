@@ -26,7 +26,7 @@ export function newestOf(file, agent, folder) {
     let text = '';
     try { text = tail(file, most); } catch { /* it is gone again */ }
     const { items, live, error, done } = answerOf(agent, text, folder);
-    of = { items: items.slice(-20), live, some: text.length > 0, error: error ?? null, done: !!done };
+    of = { items: items.slice(-200), live, some: text.length > 0, error: error ?? null, done: !!done };
     if (items.length || Buffer.byteLength(text) < most) break;
   }
   had.delete(file); had.set(file, { now, of });

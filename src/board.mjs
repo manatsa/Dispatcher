@@ -15,14 +15,16 @@ const COLOR = { new: 'slate', running: 'green', failed: 'red', asks: 'amber', wa
 const h = (s) => clean(String(s ?? ''));
 const line = (s) => (h(s).split('\n').find((l) => l.trim()) ?? '').trim().slice(0, 120);
 
-// The live activity of a structured-output worker: its events (the `.out` file) rendered to plain,
-// key-safe lines, recomputed each poll. The raw `.out` is never shown — only these derived lines.
+// The activity of a structured-output (headless) worker: its events (the `.out` file) rendered to the
+// same feed the agent shows — each message and each tool step, in order — as plain, key-safe text,
+// recomputed each poll. The raw `.out` is never shown; only these derived lines, run through the
+// multi-line key redactor so a secret spanning lines is still hidden.
 function liveLines(file, agent, folder) {
   const { items, live, error } = newestOf(file, agent, folder);
-  const lines = items.map((i) => (i.kind === 'diff' ? `Changed ${i.file}` : i.kind === 'did' ? i.what : i.text)).filter((s) => s && String(s).trim());
-  if (live && live.trim()) lines.push(live.trim());
-  if (error) lines.push(`⚠ ${line(error)}`);
-  return lines.map((s) => h(s)).join('\n');
+  const parts = items.map((i) => (i.kind === 'diff' ? `✏ ${i.file}` : i.kind === 'did' ? `⚙ ${i.what}` : i.text)).filter((s) => s && String(s).trim());
+  if (live && live.trim()) parts.push(live.trim());
+  if (error) parts.push(`⚠ ${error}`);
+  return cleanLines(parts.join('\n'));
 }
 
 // A live pulse per working agent, from real signs: whether it has finished (its done line is in), and
@@ -39,14 +41,18 @@ function heartbeats(t, now, driving) {
     const members = now.crew?.length ? now.crew.map((c, k) => ({ name: c.worker, k, speaks: c.speaks })) : [{ name: now.worker, k: null, speaks: now.speaks }];
     return members.map(({ name, k, speaks }) => {
       const rec = k !== null ? recs.get(k) : null;
+      // A structured-output worker's own error event (e.g. its tokens ran out) — never a text scan. Read
+      // only when a member has a `.out`, so a clean exit 0 that also REPORTED an error still reads failed.
+      const reported = () => { if (!speaks) return null; try { return newestOf(path.join(t.at, k === null ? `${now.n}.out` : `${now.n}.${k}.out`), speaks, t.work).error; } catch { return null; } };
       if (rec) { // this member has already ended, while the joined step runs on
-        const bad = rec.timeout ? 'ran out of time' : rec.error ? line(rec.error) : (rec.code ?? rec.signal) !== 0 ? `ended with code ${rec.code ?? rec.signal}` : '';
+        const err = reported();
+        const bad = rec.timeout ? 'ran out of time' : rec.error ? line(rec.error) : (rec.code ?? rec.signal) !== 0 ? `ended with code ${rec.code ?? rec.signal}${err ? `: ${line(err)}` : ''}` : err ? `ended with an error: ${line(err)}` : '';
         return { name, k, status: bad ? 'failed' : 'done', quietMin: 0, ...(bad ? { reason: bad } : {}) };
       }
       // Still running. A structured-output worker may REPORT an error and keep going (agents retry), so
       // this is read from its own events (never a text scan) and shown as "error", not "failed", until it ends.
-      let reason = null;
-      if (speaks) { try { const ev = newestOf(path.join(t.at, k === null ? `${now.n}.out` : `${now.n}.${k}.out`), speaks, t.work); if (ev.error) reason = line(ev.error); } catch { /* not readable yet */ } }
+      const err = reported();
+      const reason = err ? line(err) : null;
       const sign = signOf(t.at, k === null ? now.n : `${now.n}.${k}`, now.began);
       const age = Date.now() - sign;
       const status = reason ? 'error' : age < GREEN_MS ? 'live' : 'quiet';
@@ -119,7 +125,7 @@ function card(t) {
     // Each step the drawer turns into a collapsible log section. `n` addresses its files; `crew` gives
     // one section per reviewer of a joined step; `why` is the reason a finished step failed.
     steps: o.steps.map((s) => ({
-      n: s.n, title: s.title, role: s.role, worker: s.worker, ok: s.ok, running: !!s.running,
+      n: s.n, title: s.title, role: s.role, worker: s.worker, ok: s.ok, running: !!s.running, stopped: !!s.stopped,
       ...(s.why ? { why: h(s.why).slice(0, 200) } : {}),
       ...(s.crew ? { crew: s.crew.map((c) => ({ worker: c.worker, role: c.role, ok: c.ok, ...(c.speaks ? { speaks: c.speaks } : {}), ...(c.why ? { why: h(c.why).slice(0, 200) } : {}), ...(c.timeout ? { timeout: true } : {}) })) } : {}),
     })),
@@ -182,14 +188,19 @@ export function jobLog(id, offset = 0, step, member) {
   // A structured-output worker streams its events to `.out`, never to `.md`/`.log`, so until its
   // handover `.md` lands the drawer would see nothing. Render those events to plain, key-safe lines
   // (a full snapshot each poll, file 'out' — the caller replaces rather than appends).
-  const speaks = mem ? here.crew?.[member]?.speaks : here.speaks;
+  // `speaks` is read from the `.start` record, not the step: a finished step's `.json` drops it (and
+  // on error its handover `.md` is empty), so only the start file can still say the worker streams events.
+  const started = (() => { try { return JSON.parse(fs.readFileSync(path.join(t.at, `${n}.start`), 'utf8')); } catch { return {}; } })();
+  const speaks = mem ? started.crew?.[member]?.speaks : started.speaks;
   const out = path.join(t.at, `${pre}.out`);
   let md = path.join(t.at, `${pre}.md`);
   let log = path.join(t.at, `${pre}.log`);
-  if (!sel && !mem && !fs.existsSync(md) && !fs.existsSync(log) && !fs.existsSync(out) && (fs.existsSync(path.join(t.at, `${n}.0.md`)) || fs.existsSync(path.join(t.at, `${n}.0.log`)))) { md = path.join(t.at, `${n}.0.md`); log = path.join(t.at, `${n}.0.log`); }
-  if (speaks && !(fs.existsSync(md) && fs.statSync(md).size) && fs.existsSync(out)) {
+  // A headless worker's whole feed lives in `.out` (its handover `.md` is only the final message, and
+  // is empty on error), so read `.out` throughout — running and finished — to show all of its activity.
+  if (speaks && fs.existsSync(out)) {
     return { text: liveLines(out, speaks, t.work), next: 0, file: 'out', ...base };
   }
+  if (!sel && !mem && !fs.existsSync(md) && !fs.existsSync(log) && (fs.existsSync(path.join(t.at, `${n}.0.md`)) || fs.existsSync(path.join(t.at, `${n}.0.log`)))) { md = path.join(t.at, `${n}.0.md`); log = path.join(t.at, `${n}.0.log`); }
   // `which` names the source so the caller can reset its offset when the step hands over from
   // the stderr `.log` to the handover `.md`: the two files share no byte offset.
   const which = fs.existsSync(md) && fs.statSync(md).size ? 'md' : (fs.existsSync(log) ? 'log' : 'md');

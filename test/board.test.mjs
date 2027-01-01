@@ -176,6 +176,48 @@ test('jobLog reads one crew member by k, and rejects a bad selector as "newest s
   assert.doesNotThrow(() => jobLog('crew-read', 0, 0, 1.5)); // a non-integer member falls back too
 });
 
+test('a finished, failed speaking worker still shows its .out activity (not a blank pane)', () => {
+  rawHome('done-out', {
+    '0.start': JSON.stringify({ n: 0, role: 'builder', worker: 'claude-code', speaks: 'claude-code', began: new Date().toISOString() }),
+    '0.json': JSON.stringify({ n: 0, role: 'builder', worker: 'claude-code', ok: false, why: 'was stopped', stopped: true, handover: '' }), // a finished record drops `speaks`
+    '0.md': '', // an errored/stopped step writes an empty handover
+    '0.out': JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Halfway through the cache' }] } }) + '\n',
+  });
+  const r = jobLog('done-out', 0);
+  assert.equal(r.file, 'out', 'speaks is read from .start, so a finished step still renders its events');
+  assert.ok(r.text.includes('Halfway through the cache'), `the activity trail was lost: ${JSON.stringify(r.text)}`);
+});
+
+test('a user-stopped step is carried as stopped, so the drawer need not call it failed', () => {
+  rawHome('stopped', {
+    '0.start': JSON.stringify({ n: 0, role: 'builder', worker: 'plain', began: new Date().toISOString() }),
+    '0.json': JSON.stringify({ n: 0, role: 'builder', worker: 'plain', ok: false, why: 'was stopped', stopped: true, handover: '' }),
+  });
+  const s = cards().find((x) => x.id === 'stopped').steps[0];
+  assert.equal(s.stopped, true, 'the stopped flag reaches the card, so a stop is not shown as a failure');
+});
+
+test('a crew reviewer that exits 0 but reported a structured error reads as failed', () => {
+  rawHome('crew-err0', {
+    '0.start': JSON.stringify({ n: 0, role: 'reviewer', worker: 'a, b', crew: [{ worker: 'a', role: 'reviewer', speaks: 'claude-code' }, { worker: 'b', role: 'reviewer' }], ...RUNNING }),
+    '0.done': JSON.stringify({ k: 0, code: 0, signal: null }) + '\n', // a clean exit code…
+    '0.0.out': JSON.stringify({ type: 'result', is_error: true, result: 'tokens exhausted' }) + '\n', // …but it reported an error
+  });
+  const a = cards().find((x) => x.id === 'crew-err0').beats.find((b) => b.name === 'a');
+  assert.equal(a.status, 'failed', 'a reported error on a clean exit must not read as "done"');
+  assert.match(a.reason, /tokens exhausted/);
+});
+
+test('live activity is more than a 20-event window', () => {
+  const evs = Array.from({ length: 30 }, (_, i) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: `event ${i}` }] } })).join('\n') + '\n';
+  rawHome('many', {
+    '0.start': JSON.stringify({ n: 0, role: 'builder', worker: 'claude-code', speaks: 'claude-code', ...RUNNING }),
+    '0.out': evs,
+  });
+  const r = jobLog('many', 0);
+  assert.ok(r.text.split('\n').filter(Boolean).length > 20, `only ${r.text.split('\n').filter(Boolean).length} of 30 events shown`);
+});
+
 test('a log that merely contains "rate limit exceeded" raises no alarm', () => {
   rawHome('no-alarm', {
     '0.start': JSON.stringify({ n: 0, role: 'builder', worker: 'plain', ...RUNNING }), // no speaks: a plain worker, its stderr is not structured

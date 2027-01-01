@@ -106,14 +106,12 @@ function LogSection({ jobId, n, k, running }) {
       try {
         const r = await api.jobLog(jobId, cur.current.next, n, k ?? undefined);
         if (!alive) return;
-        if (r.error) { setErr(r.error); settled.current = true; }
-        else if (r.file === 'out') { setLog(r.text); cur.current = { file: 'out', next: 0 }; } // live event snapshot: replace, don't append
-        else if (r.file !== cur.current.file) { setLog(r.text || ''); cur.current = { file: r.file ?? null, next: r.next }; } // new source (e.g. .log → handover .md): reset the offset
-        else {
-          if (r.text) setLog((l) => l + r.text);
-          cur.current = { file: r.file ?? cur.current.file, next: r.next };
-          if (!r.running && !r.text) settled.current = true; // finished step, nothing new to read: stop polling
-        }
+        if (r.error) { setErr(r.error); settled.current = true; return; }
+        if (r.file === 'out') { setLog(r.text); cur.current = { file: 'out', next: 0 }; if (!r.running) settled.current = true; return; } // live event snapshot: replace; a finished/cut-off .out won't change, so stop
+        if (cur.current.file !== null && r.file !== cur.current.file) { setLog(''); cur.current = { file: r.file ?? null, next: 0 }; return; } // source switched (.log → handover .md): re-read it from the start next poll, don't read .md at the .log offset
+        if (r.file !== cur.current.file) setLog(r.text || ''); else if (r.text) setLog((l) => l + r.text); // first read of a source vs. appending more of it
+        cur.current = { file: r.file ?? cur.current.file, next: r.next };
+        if (!r.running && !r.text) settled.current = true; // finished step, read to the end: stop polling
       } catch (e) { if (alive) setErr(String(e.message ?? e)); }
       finally { busy = false; }
     };
@@ -136,15 +134,19 @@ function LogSection({ jobId, n, k, running }) {
 // headed by the agent's name, its role, the step, and its live status. Running sections open by
 // default; finished ones start collapsed. The open set is kept here so a poll never undoes a toggle.
 function ActivityView({ job }) {
+  // Open state kept here, keyed by n.k, and only for sections the person has toggled — so a running
+  // section that finishes (or a section the person opened) is never re-collapsed under them on a poll.
+  const [over, setOver] = useState({});
   const beatFor = (k) => (job.beats ?? []).find((b) => !b.self && (b.k ?? null) === (k ?? null));
   const sections = [];
   for (const s of job.steps) {
     if (s.role === 'person' || s.n == null) continue; // a person's turn writes no agent log
-    if (s.crew?.length) s.crew.forEach((c, k) => sections.push({ n: s.n, k, name: c.worker, role: c.role, title: s.title, running: s.running, ok: c.ok, why: c.why }));
-    else sections.push({ n: s.n, k: null, name: s.worker, role: s.role, title: s.title, running: s.running, ok: s.ok, why: s.why });
+    if (s.crew?.length) s.crew.forEach((c, k) => sections.push({ n: s.n, k, name: c.worker, role: c.role, title: s.title, running: s.running, stopped: s.stopped, ok: c.ok, why: c.why }));
+    else sections.push({ n: s.n, k: null, name: s.worker, role: s.role, title: s.title, running: s.running, stopped: s.stopped, ok: s.ok, why: s.why });
   }
   const statusOf = (x) => {
     if (x.running) { const b = beatFor(x.k); if (b?.status === 'failed') return { cls: 'bad', text: `failed — ${b.reason || x.why || 'see the log'}` }; if (b?.status === 'error') return { cls: 'warn', text: `reported an error — ${b.reason}` }; if (b?.status === 'done') return { cls: 'ok', text: 'finished its turn' }; if (b?.status === 'quiet') return { cls: 'warn', text: `quiet ${b.quietMin || '<1'} min` }; return { cls: 'run', text: 'working' }; }
+    if (x.stopped) return { cls: '', text: 'stopped' }; // a person or the kill switch stopped it — not a failure
     return x.ok ? { cls: 'ok', text: 'done' } : { cls: 'bad', text: x.why ? `failed — ${x.why}` : 'failed' };
   };
   if (sections.length === 0) return <div className="log"><span className="muted">Waiting for activity…</span></div>;
@@ -152,8 +154,11 @@ function ActivityView({ job }) {
     <div className="sections">
       {sections.map((x) => {
         const st = statusOf(x);
+        const key = `${x.n}.${x.k ?? '_'}`;
+        const dflt = x.running || st.cls === 'bad'; // running and failed sections start open; the rest collapsed
+        const op = key in over ? over[key] : dflt;
         return (
-          <details key={`${x.n}.${x.k ?? '_'}`} className="log-sec" open={x.running}>
+          <details key={key} className="log-sec" open={op} onToggle={(e) => { if (e.currentTarget.open !== op) setOver((o) => ({ ...o, [key]: e.currentTarget.open })); }}>
             <summary>
               <span className="sec-name">{x.name}</span>
               <span className="sec-role muted">{x.role}{x.title ? ` · ${x.title}` : ''}</span>
