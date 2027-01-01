@@ -311,9 +311,54 @@ function JobControls({ job }) {
   );
 }
 
+// Quick-picks for a worker's free-text "Ask:": a yes/no question offers Yes/No, which fill the box so you
+// can edit before sending. Requests carry their own precise options, so they need none of this.
+function suggest(q) {
+  const s = (q || '').trim().replace(/\?+\s*$/, '');
+  return /^(is|are|should|shall|do|does|did|can|could|will|would|has|have|was|were)\b/i.test(s) ? ['Yes', 'No'] : [];
+}
+
+// A job's question, shown in a dialog when you click the job that raised it: the question in full, selectable
+// answers, and a box to type your own. A request uses its own options; a free-text Ask gets the quick-picks.
+function QuestionDialog({ job, onClose }) {
+  const dlg = useRef(null);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  useEffect(() => { const d = dlg.current; if (d && !d.open) d.showModal(); }, []);
+  const req = job.requests?.[0] ?? null;
+  const q = req ? req.text : job.ask;
+  const run = async (fn) => { setErr(null); setBusy(true); try { await fn(); onClose(); } catch (e) { setErr(String(e.message ?? e)); setBusy(false); } };
+  const picks = req ? (req.options?.length ? req.options : req.kind === 'signoff' ? ['accept', 'reject'] : ['grant', 'deny']) : suggest(q);
+  const head = req ? (req.kind === 'permission' ? 'Wants your permission' : req.kind === 'signoff' ? 'Wants your sign-off' : 'Has a question for you') : 'Has a question for you';
+  return (
+    <dialog className="modal qdlg" ref={dlg} onClose={onClose} onCancel={(e) => { e.preventDefault(); onClose(); }}>
+      <div className="newjob-head"><strong>{job.project} — {head}</strong><button onClick={onClose}>✕</button></div>
+      <p className="qdlg-q">{q}</p>
+      {err && <p className="error">{err}</p>}
+      {req ? (
+        <div className="req-acts">
+          {picks.map((opt) => (
+            <button key={opt} disabled={busy} className={/grant|accept|allow|yes|ready/i.test(opt) ? 'pick' : ''} onClick={() => run(() => api.jobAnswer(job.id, req.reqId, opt, req.revision))}>{opt}</button>
+          ))}
+          <button className="linkish" disabled={busy} onClick={onClose}>Later</button>
+        </div>
+      ) : (
+        <form className="qdlg-form" onSubmit={(e) => { e.preventDefault(); if (text.trim()) run(() => api.jobSay(job.id, text.trim())); }}>
+          {picks.length > 0 && <div className="qdlg-picks">{picks.map((p) => <button type="button" key={p} className="chip-btn" onClick={() => setText(p)}>{p}</button>)}</div>}
+          <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Type your answer…" autoFocus rows={3} />
+          <div className="qdlg-acts"><button type="button" onClick={onClose} disabled={busy}>Cancel</button><button className="pick" disabled={busy || !text.trim()}>Send answer</button></div>
+        </form>
+      )}
+    </dialog>
+  );
+}
+
 function JobCard({ job, open, onToggle, balloon }) {
   const last = useRef(job.update);
   const [fade, setFade] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const hasQuestion = !!(job.ask || job.requests?.length);
   useEffect(() => {
     if (last.current !== job.update) { setFade(true); last.current = job.update; const t = setTimeout(() => setFade(false), 320); return () => clearTimeout(t); }
   }, [job.update]);
@@ -331,7 +376,8 @@ function JobCard({ job, open, onToggle, balloon }) {
   return (
     <div data-flip={job.id} onContextMenu={onContext} className={`job ${job.color} ${job.attention ? 'attn' : ''} ${job.state === 'running' && job.beats?.some((b) => b.status === 'live') ? 'live' : ''} ${open ? 'open' : ''}`}>
       {balloon && <span className="balloon" title="needs you">!</span>}
-      <button className="job-head" onClick={onToggle} aria-expanded={open}>
+      {asking && hasQuestion && <QuestionDialog job={job} onClose={() => setAsking(false)} />}
+      <button className="job-head" onClick={() => (hasQuestion ? setAsking(true) : onToggle())} aria-expanded={open}>
         <span className="dot" />
         <span className="job-main">
           <span className="job-top"><span className="project">{job.project}</span>{job.group ? <span className="chip group" title={`a group of ${job.agents.length}: ${job.agents.join(' + ')}`}>⛓ {job.agents.join(' + ')}</span> : job.worker && <span className="chip">{job.worker}</span>}</span>

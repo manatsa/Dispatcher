@@ -414,6 +414,18 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* New-job / Workflows modal dialog */
 .modal { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); max-width: 560px; width: calc(100vw - 48px); max-height: calc(100vh - 80px); overflow: auto; }
 .modal::backdrop { background: rgba(0, 0, 0, 0.5); }
+.qdlg { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; max-width: 520px; }
+.qdlg-q { margin: 0; font-size: 15px; line-height: 1.5; color: var(--text); white-space: pre-wrap; }
+.qdlg-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.qdlg .chip-btn { background: var(--bg); border: 1px solid var(--line); color: var(--text); border-radius: 14px; padding: 4px 12px; font: inherit; cursor: pointer; }
+.qdlg .chip-btn:hover { border-color: var(--accent); }
+.qdlg-form { display: flex; flex-direction: column; gap: 8px; }
+.qdlg-form textarea { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: inherit; resize: vertical; }
+.qdlg-form textarea:focus { outline: none; border-color: var(--accent); }
+.qdlg-acts, .qdlg .req-acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.qdlg button { padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; cursor: pointer; }
+.qdlg button.pick { background: var(--accent); border-color: var(--accent); color: #07140d; }
+.qdlg button.linkish { border: none; background: none; color: var(--muted); }
 
 /* Per-job drawer tabs (Activity / Prompt) and the Prompt pane */
 .drawer-tabs { display: flex; gap: 4px; margin: 6px 0 2px; }
