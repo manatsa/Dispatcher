@@ -265,6 +265,22 @@ button:disabled { opacity: 0.5; cursor: default; }
 .log { max-height: 60vh; overflow: auto; background: #0e0e12; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
 .unread { align-self: center; font-size: 12px; color: var(--ask); border-color: var(--ask); }
 
+/* Collapsible per-agent log sections: one <details> per builder/reviewer run. */
+.sections { display: flex; flex-direction: column; gap: 6px; }
+.log-sec { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.log-sec > summary { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; font-size: 12px; list-style: none; }
+.log-sec > summary::-webkit-details-marker { display: none; }
+.log-sec > summary::before { content: '▸'; color: var(--muted); font-size: 10px; }
+.log-sec[open] > summary::before { content: '▾'; }
+.log-sec .sec-name { font-weight: 600; }
+.log-sec .sec-role { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-sec .sec-stat { font-size: 11px; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; color: var(--muted); white-space: nowrap; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+.log-sec .sec-stat.ok { border-color: var(--pass); color: var(--pass); }
+.log-sec .sec-stat.bad { border-color: var(--fail); color: var(--fail); }
+.log-sec .sec-stat.warn { border-color: var(--ask); color: var(--ask); }
+.log-sec .sec-stat.run { border-color: var(--ask); color: var(--ask); }
+.log-sec .log { border: none; border-top: 1px solid var(--line); border-radius: 0; max-height: 40vh; }
+
 /* Dashboard chrome: the top bar, the kill-switch banner, the new-job sheet and a card's controls. */
 .dash { display: flex; flex-direction: column; gap: 12px; }
 .board-bar { display: flex; align-items: center; gap: 10px; }
@@ -330,6 +346,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .beat-quiet { background: #f0b429; animation: beat-slow 2.4s ease-in-out infinite; }
 .beat-done { background: #2dd4bf; opacity: .75; }
 .beat-gone { background: #f5576c; }
+.beat-error { background: #f0b429; box-shadow: 0 0 0 2px rgba(240,180,41,.35); }
+.beat-failed { background: #e5484d; box-shadow: 0 0 0 2px rgba(229,72,77,.4); }
 @keyframes beat { 0% { box-shadow: 0 0 0 0 rgba(57,217,138,.55); } 70% { box-shadow: 0 0 0 7px rgba(57,217,138,0); } 100% { box-shadow: 0 0 0 0 rgba(57,217,138,0); } }
 @keyframes beat-slow { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
 .handover-note { color: #f0b429; font-size: 12px; margin: 2px 0 4px; }

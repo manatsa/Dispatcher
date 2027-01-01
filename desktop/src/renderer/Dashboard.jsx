@@ -87,76 +87,101 @@ function Sparkline({ steps }) {
   );
 }
 
-function JobDrawer({ job }) {
+// One collapsible log section: the activity of a single agent run — a step, or one reviewer `k` of a
+// joined step. It polls its own stream (fast while the agent works, to read near real-time), replaces
+// on a live `.out` snapshot and appends on a byte stream, and stops once a finished section hits EOF.
+function LogSection({ jobId, n, k, running }) {
   const [log, setLog] = useState('');
   const [err, setErr] = useState(null);
-  const cur = useRef({ step: null, file: null, next: 0 });
+  const cur = useRef({ file: null, next: 0 });
+  const settled = useRef(false);
   const body = useRef(null);
   const atBottom = useRef(true);
-  const [unread, setUnread] = useState(false);
-  const [pane, setPane] = useState('activity');
 
   useEffect(() => {
-    cur.current = { step: null, file: null, next: 0 };
-    setLog(''); setUnread(false);
-    let live = true, busy = false;
+    cur.current = { file: null, next: 0 }; settled.current = false; setLog(''); setErr(null);
+    let alive = true, busy = false, timer = null;
     const tick = async () => {
-      if (busy || !live) return; busy = true;
+      if (busy || !alive || settled.current) return; busy = true;
       try {
-        const r = await api.jobLog(job.id, cur.current.next);
-        if (!live) return;
-        if (r.error) setErr(r.error);
-        // A new step, or the same step handing over from its `.log` to its `.md`: the two share no
-        // byte offset, so start that source over from 0 rather than resume at a stale `next`.
-        else if ((cur.current.step !== null && r.step !== cur.current.step) || (cur.current.file !== null && r.file !== cur.current.file)) { setLog(''); cur.current = { step: r.step ?? null, file: r.file ?? null, next: 0 }; return; }
+        const r = await api.jobLog(jobId, cur.current.next, n, k ?? undefined);
+        if (!alive) return;
+        if (r.error) { setErr(r.error); settled.current = true; }
+        else if (r.file === 'out') { setLog(r.text); cur.current = { file: 'out', next: 0 }; } // live event snapshot: replace, don't append
+        else if (r.file !== cur.current.file) { setLog(r.text || ''); cur.current = { file: r.file ?? null, next: r.next }; } // new source (e.g. .log → handover .md): reset the offset
         else {
-          if (r.text) { setLog((l) => l + r.text); if (!atBottom.current) setUnread(true); }
-          cur.current = { step: r.step ?? cur.current.step, file: r.file ?? cur.current.file, next: r.next };
+          if (r.text) setLog((l) => l + r.text);
+          cur.current = { file: r.file ?? cur.current.file, next: r.next };
+          if (!r.running && !r.text) settled.current = true; // finished step, nothing new to read: stop polling
         }
-      } catch (e) { if (live) setErr(String(e.message ?? e)); }
+      } catch (e) { if (alive) setErr(String(e.message ?? e)); }
       finally { busy = false; }
     };
     tick();
-    const h = setInterval(tick, 1200);
-    return () => { live = false; clearInterval(h); };
-  }, [job.id]);
+    timer = setInterval(tick, running ? 700 : 1500);
+    return () => { alive = false; clearInterval(timer); };
+  }, [jobId, n, k, running]);
 
-  useLayoutEffect(() => {
-    const el = body.current;
-    if (el && atBottom.current) { el.scrollTop = el.scrollHeight; setUnread(false); }
-  }, [log]);
+  useLayoutEffect(() => { const el = body.current; if (el && atBottom.current) el.scrollTop = el.scrollHeight; }, [log]);
+  const onScroll = () => { const el = body.current; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; };
 
-  const onScroll = () => {
-    const el = body.current;
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-    if (atBottom.current) setUnread(false);
+  return (
+    <div className="log" ref={body} onScroll={onScroll}>
+      {err ? <span className="error">{err}</span> : (log || <span className="muted">Waiting for activity…</span>)}
+    </div>
+  );
+}
+
+// The drawer's activity view: one collapsible <details> per agent run (builder, each reviewer),
+// headed by the agent's name, its role, the step, and its live status. Running sections open by
+// default; finished ones start collapsed. The open set is kept here so a poll never undoes a toggle.
+function ActivityView({ job }) {
+  const beatFor = (k) => (job.beats ?? []).find((b) => !b.self && (b.k ?? null) === (k ?? null));
+  const sections = [];
+  for (const s of job.steps) {
+    if (s.role === 'person' || s.n == null) continue; // a person's turn writes no agent log
+    if (s.crew?.length) s.crew.forEach((c, k) => sections.push({ n: s.n, k, name: c.worker, role: c.role, title: s.title, running: s.running, ok: c.ok, why: c.why }));
+    else sections.push({ n: s.n, k: null, name: s.worker, role: s.role, title: s.title, running: s.running, ok: s.ok, why: s.why });
+  }
+  const statusOf = (x) => {
+    if (x.running) { const b = beatFor(x.k); if (b?.status === 'failed') return { cls: 'bad', text: `failed — ${b.reason || x.why || 'see the log'}` }; if (b?.status === 'error') return { cls: 'warn', text: `reported an error — ${b.reason}` }; if (b?.status === 'done') return { cls: 'ok', text: 'finished its turn' }; if (b?.status === 'quiet') return { cls: 'warn', text: `quiet ${b.quietMin || '<1'} min` }; return { cls: 'run', text: 'working' }; }
+    return x.ok ? { cls: 'ok', text: 'done' } : { cls: 'bad', text: x.why ? `failed — ${x.why}` : 'failed' };
   };
+  if (sections.length === 0) return <div className="log"><span className="muted">Waiting for activity…</span></div>;
+  return (
+    <div className="sections">
+      {sections.map((x) => {
+        const st = statusOf(x);
+        return (
+          <details key={`${x.n}.${x.k ?? '_'}`} className="log-sec" open={x.running}>
+            <summary>
+              <span className="sec-name">{x.name}</span>
+              <span className="sec-role muted">{x.role}{x.title ? ` · ${x.title}` : ''}</span>
+              <span className={`sec-stat ${st.cls}`}>{st.text}</span>
+            </summary>
+            <LogSection jobId={job.id} n={x.n} k={x.k} running={x.running} />
+          </details>
+        );
+      })}
+    </div>
+  );
+}
 
+function JobDrawer({ job }) {
+  const [pane, setPane] = useState('activity');
   return (
     <div className="drawer">
       <JobControls job={job} />
       {job.goal && <div className="muted">Goal: {job.goal}</div>}
       {job.handover?.length > 0 && <div className="handover-note">⇄ {job.handover.map((m) => `${m.to} took over ${m.role} from ${m.from}`).join('; ')}</div>}
       {job.verdict && <div className="muted">Last verdict: {job.verdict}</div>}
-      <div className="steps-line">
-        {job.steps.map((s, i) => (
-          <span key={i} className={`step-chip ${s.running ? 'run' : s.ok ? 'ok' : 'bad'}`}>{s.title}{s.worker ? ` · ${s.worker}` : ''}</span>
-        ))}
-      </div>
       {job.managed && (
         <div className="drawer-tabs" role="tablist">
           <button role="tab" className={pane === 'activity' ? 'tab on' : 'tab'} aria-selected={pane === 'activity'} onClick={() => setPane('activity')}>Activity</button>
           <button role="tab" className={pane === 'prompt' ? 'tab on' : 'tab'} aria-selected={pane === 'prompt'} onClick={() => setPane('prompt')}>Prompt</button>
         </div>
       )}
-      {pane === 'prompt' && job.managed ? <PromptPane job={job} /> : (
-        <>
-          <div className="log" ref={body} onScroll={onScroll}>
-            {err ? <span className="error">{err}</span> : (log || <span className="muted">Waiting for activity…</span>)}
-          </div>
-          {unread && <button className="unread" onClick={() => { const el = body.current; el.scrollTop = el.scrollHeight; setUnread(false); }}>↓ new activity</button>}
-        </>
-      )}
+      {pane === 'prompt' && job.managed ? <PromptPane job={job} /> : <ActivityView job={job} />}
     </div>
   );
 }
@@ -268,7 +293,7 @@ function JobCard({ job, open, onToggle, balloon }) {
           {job.beats?.length > 0 && (
             <span className="beats" aria-label="agent activity">
               {job.beats.map((b, i) => (
-                <span key={i} className={`beat beat-${b.status}`} title={`${b.name}${b.status === 'done' ? ' — finished its turn' : b.status === 'quiet' ? ` — alive, quiet for ${b.quietMin || '<1'} min` : ' — working now'}`} />
+                <span key={i} className={`beat beat-${b.status}`} title={`${b.name}${b.status === 'done' ? ' — finished its turn' : b.status === 'failed' ? ` — failed: ${b.reason || 'see the log'}` : b.status === 'error' ? ` — reported an error: ${b.reason || ''}` : b.status === 'quiet' ? ` — alive, quiet for ${b.quietMin || '<1'} min` : ' — working now'}`} />
               ))}
             </span>
           )}

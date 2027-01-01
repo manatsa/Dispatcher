@@ -351,10 +351,13 @@ app.whenReady().then(() => {
     allowed.add(f);
     return f;
   });
-  ipcMain.handle('job-log', async (_e, id, offset) => {
+  ipcMain.handle('job-log', async (_e, id, offset, step, member) => {
     if (typeof id !== 'string' || !/^[\w.-]{1,120}$/.test(id)) throw new Error('bad job id');
     const at = Number.isInteger(offset) && offset >= 0 ? offset : 0;
-    try { return (await engine('board.mjs')).jobLog(id, at); }
+    // step and member become file paths in the engine, so admit only non-negative integers; anything else is "newest step".
+    const s = Number.isInteger(step) && step >= 0 ? step : undefined;
+    const k = Number.isInteger(member) && member >= 0 ? member : undefined;
+    try { return (await engine('board.mjs')).jobLog(id, at, s, k); }
     catch (e) { return { text: '', next: at, done: true, running: false, error: String(e.message || e) }; }
   });
 

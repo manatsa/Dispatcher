@@ -115,6 +115,77 @@ test('jobLog on a missing task does not throw to the caller via cards isolation'
   assert.throws(() => jobLog('nope-nope', 0)); // load() rejects an unknown id; the IPC layer catches it
 });
 
+// A Dispatcher home with one run dir built from raw files, so a running step, its `.out` events and
+// a crew's `.done` records can be laid down by hand (homeWith's start records carry no worker/speaks/crew).
+function rawHome(id, files, taskJson) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'board-home-'));
+  const at = path.join(home, 'runs', id);
+  fs.mkdirSync(at, { recursive: true });
+  fs.writeFileSync(path.join(at, 'task.json'), taskJson ?? JSON.stringify({ id, task: 'Do a thing', project: '/tmp/proj', base: 'abc', branch: `dispatcher-${id}` }));
+  for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(at, name), body);
+  process.env.DISPATCHER_HOME = home;
+  return at;
+}
+const RUNNING = { began: new Date().toISOString(), pid: process.pid, up: os.uptime() }; // a running step: our own live pid within the freshness window
+
+test('a running structured-output worker shows live activity from its .out events', () => {
+  rawHome('live-out', {
+    '0.start': JSON.stringify({ n: 0, role: 'builder', worker: 'claude-code', speaks: 'claude-code', ...RUNNING }),
+    '0.out': [
+      JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Adding a cache layer' }] } }),
+      JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', id: 't1', input: { command: 'npm test' } }] } }),
+    ].join('\n') + '\n',
+  });
+  const r = jobLog('live-out', 0);
+  assert.equal(r.file, 'out', 'a speaking worker is read from its .out events, not a blank .md/.log');
+  assert.ok(r.running, 'the step is running');
+  assert.ok(r.text.includes('Adding a cache layer'), `live words not shown: ${JSON.stringify(r.text)}`);
+});
+
+test('a crashed reviewer reads as failed at once, while a sibling still runs', () => {
+  rawHome('crew-live', {
+    '0.start': JSON.stringify({ n: 0, role: 'reviewer', worker: 'a, b', crew: [{ worker: 'a', role: 'reviewer' }, { worker: 'b', role: 'reviewer' }], ...RUNNING }),
+    '0.done': JSON.stringify({ k: 0, code: 1, signal: null }) + '\n', // reviewer 0 exited 1; reviewer 1 has not ended
+  });
+  const c = cards().find((x) => x.id === 'crew-live');
+  const a = c.beats.find((b) => b.name === 'a');
+  const b = c.beats.find((b) => b.name === 'b');
+  assert.equal(a.status, 'failed', 'a reviewer that exited non-zero is failed, not "done"');
+  assert.match(a.reason, /code 1/);
+  assert.ok(['live', 'quiet'].includes(b.status), `the sibling should still read as running: ${b.status}`);
+});
+
+test('a reviewer that exited cleanly reads as done', () => {
+  rawHome('crew-done', {
+    '0.start': JSON.stringify({ n: 0, role: 'reviewer', worker: 'a, b', crew: [{ worker: 'a', role: 'reviewer' }, { worker: 'b', role: 'reviewer' }], ...RUNNING }),
+    '0.done': JSON.stringify({ k: 0, code: 0, signal: null }) + '\n',
+  });
+  const c = cards().find((x) => x.id === 'crew-done');
+  assert.equal(c.beats.find((b) => b.name === 'a').status, 'done');
+});
+
+test('jobLog reads one crew member by k, and rejects a bad selector as "newest step"', () => {
+  rawHome('crew-read', {
+    '0.start': JSON.stringify({ n: 0, role: 'reviewer', worker: 'a, b', crew: [{ worker: 'a', role: 'reviewer' }, { worker: 'b', role: 'reviewer' }], ...RUNNING }),
+    '0.0.md': 'alpha says ready\n',
+    '0.1.md': 'beta says not ready\n',
+  });
+  assert.ok(jobLog('crew-read', 0, 0, 0).text.includes('alpha'), 'member 0 is read from 0.0.md');
+  assert.ok(jobLog('crew-read', 0, 0, 1).text.includes('beta'), 'member 1 is read from 0.1.md');
+  assert.doesNotThrow(() => jobLog('crew-read', 0, -5)); // a negative step is not a path: it falls back to the newest step
+  assert.doesNotThrow(() => jobLog('crew-read', 0, 0, 1.5)); // a non-integer member falls back too
+});
+
+test('a log that merely contains "rate limit exceeded" raises no alarm', () => {
+  rawHome('no-alarm', {
+    '0.start': JSON.stringify({ n: 0, role: 'builder', worker: 'plain', ...RUNNING }), // no speaks: a plain worker, its stderr is not structured
+    '0.log': 'the reviewer is reading code about a rate limit exceeded path\n',
+  });
+  const c = cards().find((x) => x.id === 'no-alarm');
+  const b = c.beats[0];
+  assert.ok(['live', 'quiet'].includes(b.status), `a text match must not be read as an error: ${b.status}`);
+});
+
 test('a managed job shows its overlay: a request makes it wait, a pause shows paused', () => {
   homeWith({ '100005-mng': { task: 'Build the thing', project: '/tmp/widget', steps: [{ role: 'builder', worker: 'claude', ok: true, handover: 'step one' }] } });
   const h = acquire('100005-mng');

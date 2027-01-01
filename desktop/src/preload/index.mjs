@@ -20,7 +20,7 @@ contextBridge.exposeInMainWorld('dispatcher', {
   setupCommit: (folder) => clean(ipcRenderer.invoke('setup-commit', folder)),
   accounts: () => ipcRenderer.invoke('accounts'),
   board: () => ipcRenderer.invoke('board'),
-  jobLog: (id, offset) => ipcRenderer.invoke('job-log', id, offset),
+  jobLog: (id, offset, step, member) => ipcRenderer.invoke('job-log', id, offset, step, member),
   jobFolder: (id) => clean(ipcRenderer.invoke('job-folder', id)),
   jobPause: (id) => ipcRenderer.invoke('job-pause', id),
   jobResume: (id) => ipcRenderer.invoke('job-resume', id),
