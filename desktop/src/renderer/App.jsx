@@ -146,7 +146,7 @@ function RunView({ folder, jobId }) {
 
   if (run) {
     return (
-      <div className="run">
+      <div className="run-tab">
         <div className="run-bar"><code>{run.command}</code><button onClick={() => setRun(null)}>Stop session</button></div>
         <div className="term" ref={host} />
       </div>

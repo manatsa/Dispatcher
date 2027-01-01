@@ -169,22 +169,46 @@ function ActivityView({ job }) {
     return x.ok ? { cls: 'ok', text: 'done' } : { cls: 'bad', text: x.why ? `failed — ${x.why}` : 'failed' };
   };
   if (sections.length === 0) return <div className="log"><span className="muted">Waiting for activity…</span></div>;
+  // One window per agent (role + worker): retries of the same step collapse into one section, the newest
+  // attempt shown, earlier attempts kept reachable as folded entries so a failed try is never hidden.
+  const groups = [];
+  const byAgent = new Map();
+  for (const s of sections) {
+    const gk = `${s.role}|${s.name}|${s.k ?? '_'}`;
+    let g = byAgent.get(gk);
+    if (!g) { g = { gk, attempts: [] }; byAgent.set(gk, g); groups.push(g); }
+    g.attempts.push(s);
+  }
   return (
     <div className="sections">
-      {sections.map((x) => {
+      {groups.map(({ gk, attempts }) => {
+        const x = attempts[attempts.length - 1]; // the newest attempt is the live one
+        const earlier = attempts.slice(0, -1);
         const st = statusOf(x);
-        const key = `${x.n}.${x.k ?? '_'}`;
         const dflt = x.running || st.cls === 'bad'; // running and failed sections start open; the rest collapsed
-        if (dflt) everOpened.current.add(key);
-        const op = key in over ? over[key] : everOpened.current.has(key);
+        if (dflt) everOpened.current.add(gk);
+        const op = gk in over ? over[gk] : everOpened.current.has(gk);
         return (
-          <details key={key} className="log-sec" open={op} onToggle={(e) => { const isOpen = e.currentTarget.open; if (isOpen !== op) setOver((o) => ({ ...o, [key]: isOpen })); }}>
+          <details key={gk} className="log-sec" open={op} onToggle={(e) => { const isOpen = e.currentTarget.open; if (isOpen !== op) setOver((o) => ({ ...o, [gk]: isOpen })); }}>
             <summary>
               <span className="sec-name">{x.name}</span>
-              <span className="sec-role muted">{x.role}{x.title ? ` · ${x.title}` : ''}</span>
+              <span className="sec-role muted">{x.role}{x.title ? ` · ${x.title}` : ''}{earlier.length ? ` · try ${attempts.length}` : ''}</span>
               <span className={`sec-stat ${st.cls}`}>{st.text}</span>
             </summary>
-            <LogSection jobId={job.id} n={x.n} k={x.k} running={x.running} />
+            <LogSection key={`${x.n}.${x.k ?? '_'}`} jobId={job.id} n={x.n} k={x.k} running={x.running} />
+            {earlier.length > 0 && (
+              <div className="earlier">
+                {earlier.map((e) => {
+                  const es = statusOf({ ...e, running: false });
+                  return (
+                    <details key={`${e.n}.${e.k ?? '_'}`} className="log-sec attempt">
+                      <summary><span className="sec-role muted">earlier try</span><span className={`sec-stat ${es.cls}`}>{es.text}</span></summary>
+                      <LogSection key={`${e.n}.${e.k ?? '_'}`} jobId={job.id} n={e.n} k={e.k} running={false} />
+                    </details>
+                  );
+                })}
+              </div>
+            )}
           </details>
         );
       })}
@@ -305,7 +329,7 @@ function JobCard({ job, open, onToggle, balloon }) {
   };
 
   return (
-    <div data-flip={job.id} onContextMenu={onContext} className={`job ${job.color} ${job.attention ? 'attn' : ''} ${job.state === 'running' ? 'live' : ''} ${open ? 'open' : ''}`}>
+    <div data-flip={job.id} onContextMenu={onContext} className={`job ${job.color} ${job.attention ? 'attn' : ''} ${job.state === 'running' && job.beats?.some((b) => b.status === 'live') ? 'live' : ''} ${open ? 'open' : ''}`}>
       {balloon && <span className="balloon" title="needs you">!</span>}
       <button className="job-head" onClick={onToggle} aria-expanded={open}>
         <span className="dot" />
