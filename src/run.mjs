@@ -67,6 +67,10 @@ function listedWorkers(agents, dir) {
   if (!fs.existsSync(file)) return agents.filter((a) => a.run && whereIs(a, dir)).map((a) => ({ name: a.id, agent: a.id, command: whereIs(a, dir), run: a.run, ...speaks(a, a.run), env: {}, minutes: 60 }));
   let list;
   try { list = JSON.parse(fs.readFileSync(file, 'utf8')).workers; } catch { stop(`Can't read ${file} as JSON`); }
+  return checkWorkers(agents, list, file);
+}
+// Validate a "workers" list (from the file, or a candidate about to be written) and resolve each entry.
+function checkWorkers(agents, list, file) {
   if (!Array.isArray(list) || !list.length) stop(`${file} needs a "workers" list`);
   return list.map((w) => {
     const bad = (why) => stop(`${file}: worker "${w?.name}" ${why}`);
@@ -81,6 +85,38 @@ function listedWorkers(agents, dir) {
     if (w.push !== undefined && typeof w.push !== 'boolean') bad('needs "push" to be true or false');
     return { name: w.name, ...(agent ? { agent: agent.id } : {}), command: w.command ?? agent?.command ?? bad('needs a "command"'), run, ...speaks(agent, run), env, minutes: w.minutes ?? 60, ...(w.push ? { push: true } : {}) };
   });
+}
+
+/** Every known agent and whether it can work here, plus any custom workers — for the Accounts screen. Reads only. */
+export function cliList(agents, dir = home()) {
+  const seated = new Set(workers(agents, dir).map((w) => w.name));
+  const plat = process.platform === 'win32' ? 'windows' : 'unix';
+  const known = agents.filter((a) => a.command).map((a) => ({
+    id: a.id, name: a.name, command: a.command, installed: !!whereIs(a, dir),
+    runnable: !!a.run, seated: seated.has(a.id), docs: a.docs ?? null, install: a.install?.[plat] ?? null,
+  }));
+  const custom = workers(agents, dir).filter((w) => !agents.some((a) => a.id === w.name)).map((w) => ({ name: w.name, command: w.command }));
+  return { known, custom, usesFile: fs.existsSync(path.join(home(), 'workers.json')) };
+}
+
+/** The "workers" object that adding one custom worker would produce: seeds with the agents found now so they don't
+ *  vanish, keeps an existing file's workers, appends the new one, and validates the lot. Reads only — the caller writes
+ *  it (the desktop app owns home-file writes). `w` is { name, command, run:{builder,reviewer} }. Throws on any bad field
+ *  or an unreadable file. `workersFile()` is the path it belongs at. */
+export const workersFile = () => path.join(home(), 'workers.json');
+export function withWorker(agents, w) {
+  const file = workersFile();
+  let list;
+  if (fs.existsSync(file)) {
+    try { list = JSON.parse(fs.readFileSync(file, 'utf8')).workers; } catch { stop(`Can't read ${file} as JSON — fix or remove it before adding a worker`); }
+    if (!Array.isArray(list)) stop(`${file} needs a "workers" list`);
+  } else {
+    list = workers(agents, home()).map((x) => (x.agent ? { name: x.name, agent: x.agent } : { name: x.name, command: x.command, run: x.run }));
+  }
+  const entry = { name: w?.name, command: w?.command, run: { builder: w?.run?.builder, reviewer: w?.run?.reviewer } };
+  const next = [...list, entry];
+  checkWorkers(agents, next, file); // throws on any bad entry
+  return { workers: next };
 }
 
 const put = (file, text) => { const fd = fs.openSync(file, 'wx', 0o600); try { fs.writeSync(fd, text); } finally { fs.closeSync(fd); } };

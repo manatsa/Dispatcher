@@ -313,6 +313,30 @@ app.whenReady().then(() => {
     return m.accounts().map((a) => ({ name: a.name, agent: a.agent, state: a.state, plan: a.plan ?? null, limits: a.limits ?? [] }));
   });
 
+  // Every coding CLI Dispatcher knows, whether it is installed and can work here, plus any custom workers.
+  // Read-only, not folder-scoped — binaries are found on the PATH, never inside a project.
+  ipcMain.handle('cli-list', async () => {
+    const { AGENTS } = await engine('agents.mjs');
+    const { cliList } = await engine('run.mjs');
+    return cliList(AGENTS);
+  });
+  // Register a custom CLI as a worker. The engine validates every field and builds the full "workers" list
+  // (seeded with the detected agents so they don't vanish); this side writes it under the Dispatcher home,
+  // the same way the workflow editor writes its page there. No secrets are accepted. Explicit user action only.
+  ipcMain.handle('cli-add', async (_e, w) => {
+    if (!w || typeof w !== 'object') throw new Error('bad worker');
+    const { AGENTS } = await engine('agents.mjs');
+    const { withWorker, workersFile } = await engine('run.mjs');
+    const split = (s) => String(s ?? '').trim().split(/\s+/).filter(Boolean);
+    const obj = withWorker(AGENTS, { name: String(w.name ?? '').trim(), command: String(w.command ?? '').trim(), run: { builder: split(w.builder), reviewer: split(w.reviewer) } });
+    const file = workersFile();
+    fs.mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify(obj, null, 2)}\n`, { mode: 0o600 });
+    fs.renameSync(tmp, file);
+    return { name: obj.workers.at(-1).name };
+  });
+
   // The job board: every `run` task across every project (read-only). Not folder-scoped.
   ipcMain.handle('board', async () => {
     try { const o = await engine('orchestrate.mjs'); return { jobs: (await engine('board.mjs')).cards(), stopped: o.latched(), survivors: o.latched() ? o.survivors().length : 0 }; }

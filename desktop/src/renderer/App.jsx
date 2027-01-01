@@ -211,21 +211,84 @@ function GoalsView({ folder }) {
   );
 }
 
+// Register any coding CLI on the PATH as a worker. Writes ~/.dispatcher/workers.json via the engine, which
+// validates every field; the CLIs already auto-detected are kept (seeded on first save so they don't vanish).
+function AddCliDialog({ onClose, onAdded }) {
+  const dlg = useRef(null);
+  const [name, setName] = useState('');
+  const [command, setCommand] = useState('');
+  const [builder, setBuilder] = useState('run --auto {task}');
+  const [reviewer, setReviewer] = useState('run --agent plan {task}');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  useEffect(() => { const d = dlg.current; if (d && !d.open) d.showModal(); }, []);
+  const ok = name.trim() && command.trim() && builder.includes('{task}') && reviewer.includes('{task}');
+  const save = async () => {
+    setBusy(true); setErr(null);
+    try { const r = await api.cliAdd({ name: name.trim(), command: command.trim(), builder, reviewer }); onAdded(r); onClose(); }
+    catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
+  };
+  return (
+    <dialog className="modal newjob" ref={dlg} onClose={onClose} onCancel={(e) => { e.preventDefault(); onClose(); }}>
+      <div className="newjob-head"><strong>Add a CLI</strong><button onClick={onClose}>✕</button></div>
+      <p className="muted">Register a coding CLI on your PATH as a worker. Put <code>{'{task}'}</code> where the prompt goes. The reviewer should be a read-only mode. Saved to your <code>workers.json</code>; the CLIs Dispatcher already found are kept.</p>
+      {err && <p className="error">{err}</p>}
+      <label>Name <span className="muted">(small letters, digits, dashes)</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="my-cli" /></label>
+      <label>Command <span className="muted">(the program on your PATH)</span><input value={command} onChange={(e) => setCommand(e.target.value)} placeholder="my-cli" /></label>
+      <label>Builder command<input value={builder} onChange={(e) => setBuilder(e.target.value)} /></label>
+      <label>Reviewer command <span className="muted">(read-only)</span><input value={reviewer} onChange={(e) => setReviewer(e.target.value)} /></label>
+      <button className="pick" disabled={!ok || busy} onClick={save}>{busy ? 'Adding…' : 'Add'}</button>
+      {!ok && <p className="muted">Fill name and command; builder and reviewer each need <code>{'{task}'}</code>.</p>}
+    </dialog>
+  );
+}
+
+function CliStatus({ c }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => { navigator.clipboard?.writeText(c.install).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => {}); };
+  const badge = c.seated ? <span className="chip ok">Ready — builder &amp; reviewer</span>
+    : c.installed && !c.runnable ? <span className="chip warn">Installed — can’t run on its own</span>
+      : c.installed ? <span className="chip warn">Installed — not in your workers.json</span>
+        : <span className="chip">Not installed</span>;
+  return (
+    <div className="card-item">
+      <div><strong>{c.name}</strong> {badge}</div>
+      {!c.installed && c.install && <div className="muted">Install: <code>{c.install}</code> <button className="linkish" onClick={copy}>{copied ? 'copied' : 'copy'}</button></div>}
+      {!c.installed && c.docs && <div className="muted"><code>{c.docs}</code></div>}
+    </div>
+  );
+}
+
 function AccountsView() {
   const [a, setA] = useState(null);
+  const [clis, setClis] = useState(null);
   const [error, setError] = useState(null);
-  useEffect(() => { api.accounts().then(setA).catch((e) => setError(String(e.message ?? e))); }, []);
-  if (error) return <p className="error">{error}</p>;
-  if (!a) return <p className="muted">…</p>;
-  if (a.length === 0) return <p className="muted">No accounts added yet. Agents sign in through their own tools.</p>;
+  const [adding, setAdding] = useState(false);
+  const loadClis = () => api.cliList().then(setClis).catch((e) => setError(String(e.message ?? e)));
+  useEffect(() => { api.accounts().then(setA).catch((e) => setError(String(e.message ?? e))); loadClis(); }, []);
   return (
-    <div className="cards">
-      {a.map((x) => (
-        <div key={x.name} className="card-item">
-          <strong>{x.name}</strong> <span className="muted">{x.agent}{x.plan ? ` · ${x.plan}` : ''} · {x.state}</span>
-          {x.limits?.length > 0 && <div className="muted">{x.limits.map((l) => `${l.title}: ${Math.round(l.used)}%`).join(' · ')}</div>}
+    <div>
+      <div className="cli-head"><h3>Coding CLIs</h3><span>{clis && <button className="linkish" onClick={loadClis}>Check again</button>} <button className="pick" onClick={() => setAdding(true)}>Add a CLI…</button></span></div>
+      <p className="muted">Dispatcher installs nothing — it finds these on your PATH. Sign each one in with its own tool. The reviewer must be a read-only mode, so it can’t edit the branch it is reviewing.</p>
+      {error && <p className="error">{error}</p>}
+      {!clis ? <p className="muted">…</p> : (
+        <div className="cards">
+          {clis.known.map((c) => <CliStatus key={c.id} c={c} />)}
+          {clis.custom.map((c) => <div key={c.name} className="card-item"><div><strong>{c.name}</strong> <span className="chip ok">Custom — builder &amp; reviewer</span></div><div className="muted">{c.command}</div></div>)}
         </div>
-      ))}
+      )}
+      <h3 className="accounts-h">Accounts</h3>
+      {!a ? <p className="muted">…</p> : a.length === 0 ? <p className="muted">No accounts added yet. Agents sign in through their own tools.</p> : (
+        <div className="cards">
+          {a.map((x) => (
+            <div key={x.name} className="card-item">
+              <strong>{x.name}</strong> <span className="muted">{x.agent}{x.plan ? ` · ${x.plan}` : ''} · {x.state}</span>
+              {x.limits?.length > 0 && <div className="muted">{x.limits.map((l) => `${l.title}: ${Math.round(l.used)}%`).join(' · ')}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+      {adding && <AddCliDialog onClose={() => setAdding(false)} onAdded={loadClis} />}
     </div>
   );
 }

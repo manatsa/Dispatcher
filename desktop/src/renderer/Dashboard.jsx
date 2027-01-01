@@ -575,7 +575,7 @@ function NewJob({ onClose }) {
               {mode === 'simple' ? (
                 <>
                   <label>Builder <span className="muted">(writes the change)</span>
-                    <select value={builder} onChange={(e) => { setBuilder(e.target.value); setReviewers((s) => s.filter((n) => n !== e.target.value)); }}>
+                    <select value={builder} onChange={(e) => { const b = e.target.value; setBuilder(b); setReviewers((s) => { const kept = s.filter((n) => n !== b); if (kept.length || !b) return kept; const alt = seats.find((a) => a.name !== b); return alt ? [alt.name] : []; }); }}>
                       <option value="">choose…</option>
                       {seats.map((a) => <option key={a.name} value={a.name}>{a.label}</option>)}
                     </select>
@@ -591,9 +591,14 @@ function NewJob({ onClose }) {
                     {rdy.windows && maxReviewers > 0 && <p className="muted">On Windows a crew can't run reviewers at once, so Simple takes one reviewer here.</p>}
                   </fieldset>
                   {commonFields}
-                  {reviewers.length > 0 && !simpleWf && <p className="muted">This factory has no workflow for {reviewers.length} reviewer{reviewers.length === 1 ? '' : 's'}. Pick a different number, or use Advanced.</p>}
                   {simpleWf && <p className="muted">Runs the “{simpleWf.name}” workflow. Each reviewer uses a step of the budget.</p>}
-                  {!simpleReady && simpleWf && <p className="muted">{!builder ? 'Pick a builder.' : reviewers.length < 1 ? 'Pick at least one reviewer.' : !said() ? 'Add a name or a task.' : ''}</p>}
+                  {!simpleReady && <p className="muted">{
+                    !builder ? 'Pick a builder.'
+                      : seats.filter((a) => a.name !== builder).length === 0 ? 'Add a second worker so one can review, or use Advanced for a single-worker run.'
+                        : reviewers.length < 1 ? 'Pick at least one reviewer.'
+                          : !simpleWf ? `This factory has no build-and-review workflow for ${reviewers.length} reviewer${reviewers.length === 1 ? '' : 's'}. Pick a different number, or use Advanced.`
+                            : !said() ? 'Add a name or a task.' : ''
+                  }</p>}
                   <button className="pick" disabled={!simpleReady || busy} onClick={startSimple}>{busy ? 'Starting…' : 'Start'}</button>
                 </>
               ) : (

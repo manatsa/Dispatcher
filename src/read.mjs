@@ -12,7 +12,7 @@ export const within = (top, p) => p === top || p.startsWith(top.endsWith(path.se
 // Paths are compared as the system itself writes them: Windows has a short form, RUNNER~1, for the same folder.
 // Where a program is, never inside the project: npx puts the project's own node_modules/.bin first on the PATH.
 export function program(name, root) {
-  const top = fs.realpathSync.native(root);
+  let top; try { top = fs.realpathSync.native(root); } catch { top = path.resolve(root); } // a dir that isn't there holds no program
   for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
     if (!path.isAbsolute(dir) || /(^|[\\/])node_modules([\\/]|$)/.test(dir)) continue;
     const file = path.join(dir, process.platform === 'win32' ? `${name}.exe` : name);

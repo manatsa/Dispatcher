@@ -396,3 +396,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 .dots.loading .pdot { --dotc: var(--accent); border-color: var(--accent); animation: pload 1.5s ease-in-out infinite; }
 @keyframes pload { 0%, 100% { opacity: 0.2; background: transparent; } 40% { opacity: 1; background: var(--accent); } }
 @media (prefers-reduced-motion: reduce) { .pdot.flick, .dots.loading .pdot { animation: none; } .pdot.flick { opacity: 0.7; } }
+
+/* Accounts tab: coding-CLI status list */
+.cli-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.cli-head h3, .accounts-h { margin: 12px 0 4px; }
+.chip.ok { color: var(--pass); border-color: var(--pass); }
+.chip.warn { color: var(--ask); border-color: var(--ask); }

@@ -15,6 +15,16 @@ const { AGENTS } = await import('../src/agents.mjs');
 const lines = (...l) => l.map((x) => JSON.stringify(x)).join('\n');
 const DIFF = { kind: 'diff', file: 'a.css', minus: ['white'], plus: ['black'] };
 
+test('OpenCode and Kilo run headless: builder auto-approves, reviewer is the read-only plan agent', () => {
+  for (const id of ['opencode', 'kilo']) {
+    const { run } = AGENTS.find((a) => a.id === id);
+    assert.ok(run, `${id} needs a run block to seat as a worker`);
+    assert.deepEqual(run.builder, ['run', '--auto', '{task}']);
+    assert.deepEqual(run.reviewer, ['run', '--agent', 'plan', '{task}']);
+    assert.ok(!run.reviewer.includes('--auto'), `${id} reviewer must not auto-approve — it would escape the plan agent's read-only bar`);
+  }
+});
+
 test('every agent with a chat of its own can chat inside the screen', () => {
   assert.deepEqual(AGENTS.filter((a) => canChat(a.id)).map((a) => a.id), ['antigravity', 'claude-code', 'codex', 'grok-build', 'opencode']);
 });

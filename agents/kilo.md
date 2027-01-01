@@ -2,7 +2,7 @@
 
 How Kilo Code does what [the standard](../STANDARD.md) asks. The CLI (`kilo`, a fork of
 OpenCode) and the VS Code extension share this configuration. Checked against
-https://kilo.ai/docs on 2026-12-30.
+https://kilo.ai/docs on 2026-12-30; the CLI run invocations re-checked against `kilo` 7.8.40 on 2027-01-01.
 
 | The standard asks for | In Kilo Code |
 |---|---|
@@ -16,8 +16,10 @@ https://kilo.ai/docs on 2026-12-30.
 | Upkeep on a schedule | Not built in. Run it from a scheduled CI job. |
 | Work with the laptop closed | Not built in. Run it in CI. |
 
-`kilo run --auto "<task>"` runs one task without a person; `kilo` with no argument opens its
-terminal UI. The CLI needs Kilo 1.0 or later.
+`kilo run --auto "<task>"` runs one task without a person (the builder); `kilo` with no argument opens its
+terminal UI. The CLI is an OpenCode fork and shares its flags: `kilo run --agent plan "<task>"` runs the
+built-in read-only `plan` agent for the reviewer, which plans without editing normal project files. Like
+Claude Code's reviewer, plan mode turns off the edit tools but does not sandbox the shell.
 
 ## What the audit reads
 
@@ -26,6 +28,8 @@ terminal UI. The CLI needs Kilo 1.0 or later.
   "id": "kilo",
   "name": "Kilo Code",
   "command": "kilo",
+  "tested": "7.8.40",
+  "run": { "builder": ["run", "--auto", "{task}"], "reviewer": ["run", "--agent", "plan", "{task}"] },
   "install": { "unix": "npm install -g @kilocode/cli", "windows": "npm install -g @kilocode/cli" },
   "docs": "https://kilo.ai/docs/cli",
   "uses": ["(^|/)kilo\\.jsonc?$", "(^|/)\\.kilo(code)?/", "(^|/)\\.kilocodemodes$"],

@@ -147,20 +147,24 @@ test('one more account gets a folder of its own, joins the workers, and shows on
     assert.deepEqual(openWith(a, { words: 'logout' }).args, ['logout ']);
     assert.ok('ANTHROPIC_API_KEY' in a.env && a.env.ANTHROPIC_API_KEY === undefined);
     assert.throws(() => openWith({ ...a, command: 'not-here-at-all' }), /not installed/);
-    // The others sign in and chat. They get no work until we have tried them at it.
+    // Grok signs in and chats, and gets no work until we have tried it at that. OpenCode now runs headless,
+    // so once it is on the PATH it seats as a worker by itself.
     const grok = newAccount('grok-build', 'grok two');
     assert.deepEqual([grok.command, grok.talks, path.basename(path.dirname(grok.env.GROK_HOME))], ['grok', true, 'grok-two']);
     assert.deepEqual([openWith(grok, { signIn: true }).args, openWith(grok, { model: 'x' }).args], [['login'], ['--model', 'x']]);
     const { workers } = await import('../src/run.mjs');
     const { AGENTS } = await import('../src/agents.mjs');
-    assert.ok(accounts().some((x) => x.name === 'opencode' && !x.can) && !workers(AGENTS, home).some((w) => ['opencode', 'grok-two', 'grok-build'].includes(w.name)));
+    assert.ok(accounts().some((x) => x.name === 'opencode' && !x.can) && workers(AGENTS, home).some((w) => w.name === 'opencode') && !workers(AGENTS, home).some((w) => ['grok-two', 'grok-build'].includes(w.name)));
     const all = accounts().filter((x) => !x.talks).map((x) => ({ ...x, state: x.name === a.name ? 'out' : 'in', plan: 'Max 20x', limits: x.name === a.name ? [] : [{ title: 'This week', used: 96, resets: null, main: true }] }));
     assert.deepEqual(Object.values(roomIn(all)).map((r) => r.free), all.map(() => false));
     const state = { factories: [], at: 0, view: 'accounts', accounts: all, work: {}, now, line: 0, status: {} };
     for (const width of [60, 100, 140]) for (const l of frame(state, { width, height: 34 })) assert.ok(size(l) <= width);
     assert.match(frame(state, { width: 130, height: 40 }).map(plain).join('\n'), /Claude[^]*main[^]*96%[^]*work-account[^]*not signed in/);
     assert.match(choices(state).flatMap((l) => l.parts.flat(2)).join('\n'), /This week: 4% left, 96% used/);
-    assert.ok(choices(state).slice(0, -1).every((l) => l.acts.some((x) => x.signIn)));
+    // Every metered account offers a sign-in. A worker-only CLI like OpenCode (no Dispatcher account) appears
+    // but signs itself in, so it offers none.
+    assert.ok(choices(state).slice(0, -1).filter((l) => l.of?.can).every((l) => l.acts.some((x) => x.signIn)));
+    assert.ok(choices(state).some((l) => l.of?.name === 'opencode' && !l.acts.some((x) => x.signIn)));
     assert.equal(choices(state).at(-1).act.form.kind, 'account');
   } finally { for (const [k, v] of Object.entries(old)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
 });
