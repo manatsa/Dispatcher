@@ -136,7 +136,11 @@ function LogSection({ jobId, n, k, running }) {
 function ActivityView({ job }) {
   // Open state kept here, keyed by n.k, and only for sections the person has toggled — so a running
   // section that finishes (or a section the person opened) is never re-collapsed under them on a poll.
+  // `everOpened` records sections the system auto-opened (because the agent was running or failed);
+  // once open they stay open until the person explicitly closes them, so a live log never snaps shut
+  // mid-read when its agent finishes its turn.
   const [over, setOver] = useState({});
+  const everOpened = useRef(new Set());
   const beatFor = (k) => (job.beats ?? []).find((b) => !b.self && (b.k ?? null) === (k ?? null));
   const sections = [];
   for (const s of job.steps) {
@@ -156,7 +160,8 @@ function ActivityView({ job }) {
         const st = statusOf(x);
         const key = `${x.n}.${x.k ?? '_'}`;
         const dflt = x.running || st.cls === 'bad'; // running and failed sections start open; the rest collapsed
-        const op = key in over ? over[key] : dflt;
+        if (dflt) everOpened.current.add(key);
+        const op = key in over ? over[key] : everOpened.current.has(key);
         return (
           <details key={key} className="log-sec" open={op} onToggle={(e) => { if (e.currentTarget.open !== op) setOver((o) => ({ ...o, [key]: e.currentTarget.open })); }}>
             <summary>
