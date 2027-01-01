@@ -34,6 +34,12 @@ test('a task says where it stands, every step so far, and what is ahead', () => 
   assert.equal(taskOf({ ...run(did(1, undefined, 'builder', 'c', {})), flow: undefined }).state, 'done');
 });
 
+test('a gate before the first worker step waits for the person, not "new"', () => {
+  const gateFirst = { ...flow, steps: [{ ...step('build', 'Build', 'builder', ['review']), gate: true }, step('review', 'Review', 'reviewer', ['end'])] };
+  assert.equal(taskOf({ ...run(), flow: gateFirst, steps: [] }).state, 'waits', 'a first-step gate waits for the person so the board blocks the driver and shows the gate action');
+  assert.equal(taskOf({ ...run(), steps: [] }).state, 'new', 'a normal first worker step is still "new" until it runs');
+});
+
 test('the step of the lead goes to an agent of the person, with the words that say it is not merged', () => {
   const line = taskLine(taskOf(run(built, did(2, 'review', 'reviewer', 'codex', { next: 'merge', handover: 'No findings.\nNext: merge' }))));
   assert.match(line.task, /You are the lead[^]*Do only the step "3\. Merge"[^]*dispatcher-t1[^]*not merged[^]*when it costs money[^]*ask me before you act[^]*No findings\./);

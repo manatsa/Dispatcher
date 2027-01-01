@@ -23,4 +23,8 @@ test('gateFor offers a person gate its routes, an end a finish, and nothing else
   // A person step with no routes still lets the person finish.
   const bare = gateFor(run, () => ({ stop: true, at: { title: 'Sign off', next: [] } }));
   assert.deepEqual(bare.options, [{ to: 'end', label: 'Sign off and finish' }]);
+
+  // A gate (a worker step needing the person's go-ahead): the "yes" runs that step, it does not route past it.
+  const approve = gateFor(run, () => ({ stop: 'Build needs a yes', at: { id: 'build', title: 'Build', gate: true, next: [{ to: 'review' }] } }));
+  assert.deepEqual(approve.options, [{ to: 'build', label: 'Approve — run “Build”' }]);
 });
