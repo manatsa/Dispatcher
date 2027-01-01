@@ -320,7 +320,7 @@ function GateActions({ job }) {
   const [gate, setGate] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
-  useEffect(() => { let on = true; api.jobGate(job.id).then((g) => { if (on) setGate(g); }).catch(() => {}); return () => { on = false; }; }, [job.id, job.state, job.revision]);
+  useEffect(() => { let on = true; api.jobGate(job.id).then((g) => { if (on) setGate(g); }).catch(() => {}); return () => { on = false; }; }, [job.id, job.state, job.revision, job.steps?.length]);
   if (!gate) return null;
   const go = (next) => { setErr(null); setBusy(true); api.jobSay(job.id, undefined, next).catch((e) => setErr(String(e.message ?? e))).finally(() => setBusy(false)); };
   return (
