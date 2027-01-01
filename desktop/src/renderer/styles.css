@@ -435,7 +435,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* Five progress dots on each card's footer */
 .job-foot { padding: 2px 12px 8px 34px; }
 .dots { display: inline-flex; gap: 6px; align-items: center; }
-.pdot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--dotc, var(--line)); background: transparent; box-sizing: border-box; }
+.pdot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--dotc, var(--line)); background: transparent; box-sizing: border-box; }
 .pdot.fill { background: var(--dotc); }
 .pdot.flick { animation: pflick 0.9s steps(1, end) infinite; }
 .pdot.p1 { --dotc: #b01414; } .pdot.p2 { --dotc: #ef4444; } .pdot.p3 { --dotc: #f59e0b; } .pdot.p4 { --dotc: #facc15; } .pdot.p5 { --dotc: #22c55e; }
