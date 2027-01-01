@@ -179,7 +179,7 @@ export function cards() {
       if (control(id).archived) continue; // a closed job is kept on disk but hidden from the board
       out.push(card(load(id)));
     } catch (e) {
-      out.push({ id, project: '', projectPath: '', title: id, state: 'broken', label: 'Could not read', color: 'red', attention: true, update: h(e.message).slice(0, 200), worker: null, branch: null, since: null, verdict: null, ask: null, steps: [], ahead: 0, broken: true });
+      out.push({ id, project: '', projectPath: '', title: id, state: 'broken', label: 'Could not read', color: 'red', attention: true, update: h(e.message).slice(0, 200), worker: null, branch: null, since: null, verdict: null, ask: null, steps: [], ahead: 0, requests: [], broken: true });
     }
   }
   return out;

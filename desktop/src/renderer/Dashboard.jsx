@@ -281,7 +281,7 @@ function JobControls({ job }) {
   return (
     <div className="controls">
       {err && <p className="error">{err}</p>}
-      {job.requests.map((r) => (
+      {(job.requests ?? []).map((r) => (
         <div key={r.reqId} className="req">
           <div className="req-text"><strong>{r.kind === 'permission' ? 'Permission:' : r.kind === 'signoff' ? 'Sign-off:' : 'Asks:'}</strong> {r.text}</div>
           <div className="req-acts">

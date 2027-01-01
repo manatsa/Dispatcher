@@ -41,6 +41,7 @@ test('the board lists one card per task and isolates a broken one', () => {
   const bad = list.find((c) => c.id === '100001-bad');
   assert.equal(bad.state, 'broken');
   assert.ok(bad.attention, 'a broken card asks for attention');
+  assert.ok(Array.isArray(bad.requests), 'a broken card still carries a requests array, so the drawer does not crash mapping it');
 });
 
 test('a job name is the card title, falling back to the task', () => {

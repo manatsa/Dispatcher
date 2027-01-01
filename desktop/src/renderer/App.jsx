@@ -54,7 +54,7 @@ function Setup({ folder, onDone }) {
     return (
       <div className="setup done">
         <p><strong>{applied.done.length}</strong> new file{applied.done.length === 1 ? '' : 's'} added. Nothing changed or committed.</p>
-        {applied.done.length > 0 && <ul className="files">{applied.done.map((f) => <li key={f}><code>{f}</code></li>)}</ul>}
+        {applied.done.length > 0 && <ul className="files">{applied.done.map((f) => <li key={f.file}><code>{f.file}</code></li>)}</ul>}
         <p className="muted">Rows that pass: {applied.before} before, {applied.after} of {applied.total} now.</p>
       </div>
     );
