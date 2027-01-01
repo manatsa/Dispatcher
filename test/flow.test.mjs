@@ -120,6 +120,14 @@ test('questions are not counted as rounds, a step of several is never skipped, a
   assert.match(whereTo({ flow: gated, steps: [s({ role: 'person', step: 'agree', next: 'write' })] }).stop, /a person decides about first/);
 });
 
+test('a step that keeps ending early is retried, then waits for the person', () => {
+  const flow = { roles: { builder: { edits: true } }, steps: [{ id: 'build', title: 'Build', by: ['builder'], next: [{ to: 'end' }], asks: [] }] };
+  const fail = { step: 'build', role: 'builder', ok: false, why: 'did not say which step comes next' };
+  assert.equal(whereTo({ flow, steps: [fail] }).stop, undefined, 'one early exit is retried');
+  assert.equal(whereTo({ flow, steps: [fail, fail] }).stop, undefined, 'two early exits are still retried');
+  assert.match(whereTo({ flow, steps: [fail, fail, fail] }).stop, /ended "Build" 3 times without finishing/, 'the cap turns it into a wait for the person');
+});
+
 test('a workflow added or edited on disk takes effect, snapshotted onto HEAD', () => {
   const r = rig(WRITE, WRITE);
   fs.appendFileSync(path.join(r.dir, 'factory/workflows/page.md'), '\nMore.\n'); // edited, not committed

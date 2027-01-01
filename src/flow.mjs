@@ -94,6 +94,9 @@ export function whereTo({ flow, steps: all }) {
   if (at.gate && !(last?.role === 'person' && last.step === id)) return { at, stop: `"${at.title}" uses something a person decides about first${asks}. "--next ${id}" is that person's yes` };
   const since = steps.slice(steps.findLastIndex((s) => s.role === 'person' || s.asked) + 1);
   if (since.filter((s) => s.ok && s.next && s.step === id).length >= TIMES) return { at, stuck: true, stop: `"${at.title}" was done ${TIMES} times and is still not through. Look at the plan before you go on` };
+  // A step that keeps ending early — no handover line, nothing finished — is retried, but only so many
+  // times: past the cap it waits for the person instead of failing for good or retrying without end.
+  if (since.filter((s) => s.role !== 'person' && !s.ok && !s.ask && s.step === id).length >= TIMES) return { at, stuck: true, stop: `The ${at.by.join(', ')} ended "${at.title}" ${TIMES} times without finishing or saying what comes next. Look at the task or the agent before going on` };
   return { at };
 }
 
@@ -123,7 +126,9 @@ The task:
 
 ${run.task}${run.steps.filter((s) => s.answer).map((s) => `\n\nThe person was asked: ${s.question}\nand decided: ${s.answer}`).join('')}${run.steps.filter((s) => s.asked && !s.only).map((s) => `\n\nThe person told the ${s.role}: ${s.asked}`).join('')}${told(run)}${at.asks.length ? `\n\nIn this step a person decides: ${at.asks.join('; ')}. Where that applies and nothing above settles it, ask before you act.` : ''}${before(run.flow).length && (at.id === run.flow.steps[before(run.flow).length].id || !run.steps.some((s) => s.role !== 'person' && s.ok && s.next)) ? `\n\nWhoever gave you this task did what comes before this step: ${before(run.flow).join('. ')}. Where the task needs such a decision and nothing above says it was made, ask before you act.` : ''}
 
-Your last message is the handover for the next worker, who knows only that: what is done or found, with lines, what you ran and what it printed, and what is open. End it with one last line, exactly one of these:
+Work in clear steps that can be followed: if you have a plan or to-do tool, lay out a short numbered plan before you start and keep it up to date as you finish each part, so progress can be measured.
+
+Your last message is the handover for the next worker, who knows only that: what is done or found, with lines, what you ran and what it printed, and what is open. You must end it with one last line, exactly one of these:
 ${at.next.map((n) => `Next: ${n.to}${n.when ? `   (${n.when})` : ''}`).join('\n')}
 Ask: <one question>   (only when a person has to decide before anyone can go on)
 Write that line without the part in brackets.${said(run.steps)}`;
