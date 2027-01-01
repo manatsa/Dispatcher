@@ -1,6 +1,54 @@
 import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 
 const api = window.dispatcher;
+
+// Five round progress dots for a card: filled up to the step the job is at, the current one flicking,
+// the rest empty. Colours run deep-red, red, amber, bright-yellow, green. A job with no plan (no
+// workflow, so no progress) runs them as a chase-blink loader instead.
+function JobDots({ progress }) {
+  const loading = progress == null;
+  const pct = Math.max(0, Math.min(100, progress || 0));
+  const active = pct >= 100 ? 6 : Math.max(1, Math.ceil(pct / 20)); // 1..5 (6 at 100%: all filled, none flicking)
+  return (
+    <span className={`dots ${loading ? 'loading' : ''}`} aria-label={loading ? 'no plan yet' : `progress ${pct}%`} title={loading ? 'No plan yet' : `${pct}% of the plan`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <span key={n} className={`pdot p${n} ${loading ? 'dot-load' : n < active ? 'fill' : n === active ? 'fill flick' : ''}`} style={loading ? { animationDelay: `${(n - 1) * 0.15}s` } : undefined} />
+      ))}
+    </span>
+  );
+}
+
+// The actions valid for a job in its current state. One list, shared by the card's button row and its
+// right-click menu, so the two can never drift. Each fn goes through the engine's owner layer.
+function actionsFor(job) {
+  if (!job.managed) return [];
+  const a = [];
+  const running = job.state === 'running' || job.driving;
+  const stopped = job.state === 'paused' && /stopped/i.test(job.label);
+  const paused = job.state === 'paused' && !stopped;
+  if (job.state === 'failed') a.push({ id: 'retry', label: 'Retry', cls: 'pick', fn: () => api.jobRetry(job.id) });
+  if (job.state === 'failed' && job.standins?.length > 0 && job.handTarget) a.push({ id: 'handover', label: 'Give to another agent', fn: () => api.jobHandover(job.id, job.handTarget) });
+  if (job.overBudget) a.push({ id: 'budget', label: 'Raise budget', cls: 'pick', fn: () => api.jobRebudget(job.id, { steps: (job.budget?.steps ?? 0) + 20, minutes: (job.budget?.minutes ?? 0) + 60 }) });
+  if (job.state !== 'failed' && !job.overBudget) {
+    if (stopped) a.push({ id: 'revive', label: 'Revive', fn: () => api.jobRevive(job.id) });
+    else if (paused) a.push({ id: 'resume', label: 'Resume', fn: () => api.jobResume(job.id) });
+    else a.push({ id: 'pause', label: 'Pause', fn: () => api.jobPause(job.id) });
+  }
+  if (running) a.push({ id: 'stop', label: 'Stop this job', cls: 'warn', fn: () => api.jobKill(job.id) });
+  else a.push({ id: 'close', label: 'Close this job', fn: () => api.jobClose(job.id) });
+  return a;
+}
+
+// A default worker per role of a workflow, so Advanced can start on defaults: the first seat to each
+// editing role, then the rest to the reviewing roles in turn. (Simple fills builder/reviewers itself.)
+const fillDoes = (w, seats) => {
+  if (!w) return {};
+  const d = {}; const ed = w.roles.filter((r) => !r.reads); const rv = w.roles.filter((r) => r.reads);
+  ed.forEach((r, i) => { if (seats[i]) d[r.id] = seats[i].name; });
+  rv.forEach((r, i) => { if (seats[ed.length + i]) d[r.id] = seats[ed.length + i].name; });
+  return d;
+};
 
 // Attention first (failed/asks/waits), then by how live the work is, then newest id first.
 const PRI = { broken: 0, failed: 0, asks: 1, waits: 1, paused: 2, running: 3, new: 4, end: 5, done: 6 };
@@ -46,6 +94,7 @@ function JobDrawer({ job }) {
   const body = useRef(null);
   const atBottom = useRef(true);
   const [unread, setUnread] = useState(false);
+  const [pane, setPane] = useState('activity');
 
   useEffect(() => {
     cur.current = { step: null, file: null, next: 0 };
@@ -94,10 +143,54 @@ function JobDrawer({ job }) {
           <span key={i} className={`step-chip ${s.running ? 'run' : s.ok ? 'ok' : 'bad'}`}>{s.title}{s.worker ? ` · ${s.worker}` : ''}</span>
         ))}
       </div>
-      <div className="log" ref={body} onScroll={onScroll}>
-        {err ? <span className="error">{err}</span> : (log || <span className="muted">Waiting for activity…</span>)}
+      {job.managed && (
+        <div className="drawer-tabs" role="tablist">
+          <button role="tab" className={pane === 'activity' ? 'tab on' : 'tab'} aria-selected={pane === 'activity'} onClick={() => setPane('activity')}>Activity</button>
+          <button role="tab" className={pane === 'prompt' ? 'tab on' : 'tab'} aria-selected={pane === 'prompt'} onClick={() => setPane('prompt')}>Prompt</button>
+        </div>
+      )}
+      {pane === 'prompt' && job.managed ? <PromptPane job={job} /> : (
+        <>
+          <div className="log" ref={body} onScroll={onScroll}>
+            {err ? <span className="error">{err}</span> : (log || <span className="muted">Waiting for activity…</span>)}
+          </div>
+          {unread && <button className="unread" onClick={() => { const el = body.current; el.scrollTop = el.scrollHeight; setUnread(false); }}>↓ new activity</button>}
+        </>
+      )}
+    </div>
+  );
+}
+
+// The Prompt tab: the task the job's workers follow, editable. An edit is queued; "Send Now" delivers
+// it to the current worker (the engine stops it and re-runs the step with the new prompt). Send Now is
+// live only while the text differs from what was last sent.
+function PromptPane({ job }) {
+  const [text, setText] = useState('');
+  const [sent, setSent] = useState('');     // the last prompt the workers are running
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  const [msg, setMsg] = useState(null);
+  useEffect(() => {
+    let live = true;
+    api.jobPrompt(job.id).then((r) => { if (!live) return; const cur = r.queued ?? r.task ?? ''; setText(cur); setSent(r.task ?? ''); }).catch((e) => live && setErr(String(e.message ?? e)));
+    return () => { live = false; };
+  }, [job.id]);
+  const changed = text.trim() !== (sent ?? '').trim() && text.trim() !== '';
+  const queue = (v) => { setText(v); setMsg(null); api.jobPromptQueue(job.id, v).catch(() => {}); };
+  const send = async () => {
+    setBusy(true); setErr(null); setMsg(null);
+    try { const r = await api.jobPromptSend(job.id, text); if (r.queued) setMsg('The worker is still stopping. Kept queued — it sends once the step frees.'); else { setSent(text); setMsg('Sent to the current worker. It re-runs the step with this prompt.'); } }
+    catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="prompt-pane">
+      {err && <p className="error">{err}</p>}
+      {msg && <p className="setup-note">{msg}</p>}
+      <textarea className="wf-text" value={text} spellCheck={false} rows={10} onChange={(e) => queue(e.target.value)} placeholder="What should it work on?" />
+      <div className="actions">
+        <button className="pick" disabled={busy || !changed} onClick={send}>{busy ? 'Sending…' : 'Send Now'}</button>
+        <span className="muted">{changed ? 'Changed — not sent yet.' : 'Matches what the worker is running.'}</span>
       </div>
-      {unread && <button className="unread" onClick={() => { const el = body.current; el.scrollTop = el.scrollHeight; setUnread(false); }}>↓ new activity</button>}
     </div>
   );
 }
@@ -109,11 +202,6 @@ function JobControls({ job }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const run = async (fn) => { setErr(null); setBusy(true); try { await fn(); } catch (e) { setErr(String(e.message ?? e)); } finally { setBusy(false); } };
-  const stopped = job.state === 'paused' && /stopped/i.test(job.label);
-  const paused = job.state === 'paused' && !stopped;
-  const failed = job.state === 'failed';
-  const canHandOver = failed && (job.standins?.length > 0) && !!job.handTarget;
-  const raiseBudget = () => run(() => api.jobRebudget(job.id, { steps: (job.budget?.steps ?? 0) + 20, minutes: (job.budget?.minutes ?? 0) + 60 }));
 
   return (
     <div className="controls">
@@ -141,13 +229,9 @@ function JobControls({ job }) {
         </form>
       )}
       <div className="row-acts">
-        {job.managed && failed && <button className="pick" disabled={busy} onClick={() => run(() => api.jobRetry(job.id))}>Retry</button>}
-        {job.managed && canHandOver && <button disabled={busy} onClick={() => run(() => api.jobHandover(job.id, job.handTarget))} title={`hand ${job.handTarget}'s role to a pre-approved stand-in`}>Give to another agent</button>}
-        {job.managed && job.overBudget && <button className="pick" disabled={busy} onClick={raiseBudget} title="add 20 steps and 60 minutes">Raise budget</button>}
-        {job.managed && !failed && !job.overBudget && (stopped ? <button disabled={busy} onClick={() => run(() => api.jobRevive(job.id))}>Revive</button>
-          : paused ? <button disabled={busy} onClick={() => run(() => api.jobResume(job.id))}>Resume</button>
-            : <button disabled={busy} onClick={() => run(() => api.jobPause(job.id))}>Pause</button>)}
-        {job.managed && !stopped && <button className={job.state === 'end' ? '' : 'warn'} disabled={busy} onClick={() => run(() => api.jobKill(job.id))}>{job.state === 'end' ? 'Close this job' : 'Stop this job'}</button>}
+        {actionsFor(job).map((a) => (
+          <button key={a.id} className={a.cls ?? ''} disabled={busy} onClick={() => run(a.fn)}>{a.label}</button>
+        ))}
       </div>
     </div>
   );
@@ -160,8 +244,18 @@ function JobCard({ job, open, onToggle, balloon }) {
     if (last.current !== job.update) { setFade(true); last.current = job.update; const t = setTimeout(() => setFade(false), 320); return () => clearTimeout(t); }
   }, [job.update]);
 
+  // Right-click: a native menu of the same actions the drawer's button row offers, plus Open.
+  const onContext = async (e) => {
+    e.preventDefault();
+    const acts = actionsFor(job);
+    const items = [{ id: 'open', label: open ? 'Collapse' : 'Open' }, ...(acts.length ? [{ id: '-' }] : []), ...acts.map((a) => ({ id: a.id, label: a.label }))];
+    const pick = await api.contextMenu(items).catch(() => null);
+    if (pick === 'open') onToggle();
+    else if (pick) { const a = acts.find((x) => x.id === pick); if (a) await a.fn().catch(() => {}); }
+  };
+
   return (
-    <div data-flip={job.id} className={`job ${job.color} ${job.attention ? 'attn' : ''} ${job.state === 'running' ? 'live' : ''} ${open ? 'open' : ''}`}>
+    <div data-flip={job.id} onContextMenu={onContext} className={`job ${job.color} ${job.attention ? 'attn' : ''} ${job.state === 'running' ? 'live' : ''} ${open ? 'open' : ''}`}>
       {balloon && <span className="balloon" title="needs you">!</span>}
       <button className="job-head" onClick={onToggle} aria-expanded={open}>
         <span className="dot" />
@@ -182,6 +276,7 @@ function JobCard({ job, open, onToggle, balloon }) {
           {job.steps.length > 0 && <Sparkline steps={job.steps} />}
         </span>
       </button>
+      {!job.broken && <div className="job-foot"><JobDots progress={job.progress} /></div>}
       {open && <JobDrawer job={job} />}
     </div>
   );
@@ -197,6 +292,8 @@ export default function Dashboard({ onSelect } = {}) {
   const [confirmStop, setConfirmStop] = useState(false);
   const [view, setView] = useState('grid');
   const [rail, setRail] = useState(true);
+  const [slot, setSlot] = useState(null); // the header slot the top actions portal into
+  useEffect(() => { setSlot(document.getElementById('top-actions')); }, []);
   useEffect(() => { api.prefsGet().then((p) => { setView(p.view); setRail(p.rail !== false); }).catch(() => {}); }, []);
   const chooseView = (v) => { setView(v); api.prefsSet('view', v).catch(() => {}); };
   const toggleRail = () => setRail((r) => { const next = !r; api.prefsSet('rail', next).catch(() => {}); return next; });
@@ -253,22 +350,28 @@ export default function Dashboard({ onSelect } = {}) {
     }
   }
 
+  const topActions = (
+    <span className="top-actions-inner">
+      <button className="pick" onClick={() => setShowNew(true)}>+ New job</button>
+      <span className="view-toggle" role="group" aria-label="card layout">
+        <button className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} title="List" onClick={() => chooseView('list')}>☰</button>
+        <button className={view === 'grid' ? 'on' : ''} aria-pressed={view === 'grid'} title="Grid" onClick={() => chooseView('grid')}>▦</button>
+      </span>
+      {stopped
+        ? <button className="danger" onClick={() => api.resumeAll()}>▶ Resume all jobs</button>
+        : confirmStop
+          ? <button className="warn" onClick={() => { setConfirmStop(false); api.stopAll(); }} onBlur={() => setConfirmStop(false)}>Really stop every job?</button>
+          : <button className="warn" onClick={() => setConfirmStop(true)}>■ Stop all jobs</button>}
+    </span>
+  );
+
   return (
     <div className="dash">
       <div className="board-bar">
         <button className="rail-toggle" aria-pressed={rail} title={rail ? 'Hide job list' : 'Show job list'} onClick={toggleRail}>☰</button>
-        <button className="pick" onClick={() => setShowNew(true)}>+ New job</button>
-        <span className="bar-spacer" />
-        <span className="view-toggle" role="group" aria-label="card layout">
-          <button className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} title="List" onClick={() => chooseView('list')}>☰</button>
-          <button className={view === 'grid' ? 'on' : ''} aria-pressed={view === 'grid'} title="Grid" onClick={() => chooseView('grid')}>▦</button>
-        </span>
-        {stopped
-          ? <button className="danger" onClick={() => api.resumeAll()}>▶ Resume all jobs</button>
-          : confirmStop
-            ? <button className="warn" onClick={() => { setConfirmStop(false); api.stopAll(); }} onBlur={() => setConfirmStop(false)}>Really stop every job?</button>
-            : <button className="warn" onClick={() => setConfirmStop(true)}>■ Stop all jobs</button>}
+        {!slot && topActions}
       </div>
+      {slot && createPortal(topActions, slot)}
       {stopped && <p className="kill-banner">The kill switch is on. No job takes a step until you resume.{survivors > 0 ? ` ${survivors} worker${survivors === 1 ? '' : 's'} did not stop yet — still ending.` : ''}</p>}
       {showNew && <NewJob onClose={() => setShowNew(false)} />}
       {err && <p className="error">{err}</p>}
@@ -315,6 +418,8 @@ export default function Dashboard({ onSelect } = {}) {
 // Start a fresh self-driving job: pick a project folder, a workflow, a worker per role, a goal
 // and optional budget. Everything the loop needs is set before the first step.
 function NewJob({ onClose }) {
+  const dlg = useRef(null);
+  useEffect(() => { const d = dlg.current; if (d && !d.open) d.showModal(); }, []);
   const [folder, setFolder] = useState(null);
   const [rdy, setRdy] = useState(null);        // readiness state from the main process
   const [preview, setPreview] = useState(null); // setup-plan files, for the "none"/no-commit case
@@ -349,9 +454,11 @@ function NewJob({ onClose }) {
       if (my !== undefined && my !== loadId.current) return;
       setSeats(sw);
       setWf(r.workflows[0]?.id ?? '');
-      // Pre-fill the workers so a job can start on defaults: the first seat builds, the second reviews.
+      // Pre-fill the workers so a job can start on defaults: the first seat builds, the second reviews,
+      // and Advanced's per-role map is seeded too, so its Start is not greyed out on defaults.
       setBuilder((b) => b || sw[0]?.name || '');
       setReviewers((rv) => (rv.length ? rv : sw[1] ? [sw[1].name] : []));
+      setDoes((d) => (Object.keys(d).length ? d : fillDoes(r.workflows[0], sw)));
     }
   };
   const needsSetup = (r) => r && r.git && !r.subdir && r.factory === 'none';
@@ -438,7 +545,7 @@ function NewJob({ onClose }) {
   );
 
   return (
-    <div className="newjob">
+    <dialog className="modal newjob" ref={dlg} onCancel={(e) => { e.preventDefault(); if (editing) setEditing(false); else onClose(); }}>
       <div className="newjob-head"><strong>New self-driving job</strong><button onClick={onClose}>✕</button></div>
       {err && <p className="error">{err}</p>}
       {!folder ? (
@@ -486,11 +593,12 @@ function NewJob({ onClose }) {
                   {commonFields}
                   {reviewers.length > 0 && !simpleWf && <p className="muted">This factory has no workflow for {reviewers.length} reviewer{reviewers.length === 1 ? '' : 's'}. Pick a different number, or use Advanced.</p>}
                   {simpleWf && <p className="muted">Runs the “{simpleWf.name}” workflow. Each reviewer uses a step of the budget.</p>}
+                  {!simpleReady && simpleWf && <p className="muted">{!builder ? 'Pick a builder.' : reviewers.length < 1 ? 'Pick at least one reviewer.' : !said() ? 'Add a name or a task.' : ''}</p>}
                   <button className="pick" disabled={!simpleReady || busy} onClick={startSimple}>{busy ? 'Starting…' : 'Start'}</button>
                 </>
               ) : (
                 <>
-                  <label>Workflow<select value={wf} onChange={(e) => { const id = e.target.value; setWf(id); const keep = new Set((rdy.workflows.find((f) => f.id === id)?.roles ?? []).map((r) => r.id)); setDoes((d) => Object.fromEntries(Object.entries(d).filter(([k]) => keep.has(k)))); }}>{rdy.workflows.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+                  <label>Workflow<select value={wf} onChange={(e) => { const id = e.target.value; setWf(id); const w = rdy.workflows.find((f) => f.id === id); const pre = fillDoes(w, seats); const keep = new Set((w?.roles ?? []).map((r) => r.id)); setDoes((d) => { const next = { ...pre }; for (const [k, v] of Object.entries(d)) if (keep.has(k) && v) next[k] = v; return next; }); }}>{rdy.workflows.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
                   {roles.map((r) => (
                     <label key={r.id}>Worker for <b>{r.id}</b>{r.reads ? ' (reviews)' : ''}
                       <select value={does[r.id] ?? ''} onChange={(e) => setDoes((d) => ({ ...d, [r.id]: e.target.value }))}>
@@ -508,6 +616,7 @@ function NewJob({ onClose }) {
                       ))}
                     </fieldset>
                   )}
+                  {!ready && <p className="muted">{!wf ? 'Pick a workflow.' : !said() ? 'Add a name or a task.' : 'Choose a worker for each role.'}</p>}
                   <button className="pick" disabled={!ready || busy} onClick={start}>{busy ? 'Starting…' : 'Start'}</button>
                 </>
               )}
@@ -517,7 +626,7 @@ function NewJob({ onClose }) {
           )}
         </>
       )}
-    </div>
+    </dialog>
   );
 }
 

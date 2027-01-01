@@ -288,6 +288,7 @@ export default function App() {
         </span>
         {sel && <span className="sel-job" title={sel.folder}><b>{sel.title || 'job'}</b> <code className="folder">{sel.folder}</code></span>}
         <span className="bar-spacer" />
+        <span id="top-actions" className="top-actions" />
         <label className="theme-pick" title="Theme">◑
           <select value={theme} onChange={(e) => chooseTheme(e.target.value)} aria-label="Theme">
             {THEMES.map((t) => <option key={t} value={t}>{t}</option>)}

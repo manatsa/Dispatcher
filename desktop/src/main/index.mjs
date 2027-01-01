@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, session, protocol } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, shell, session, protocol, Menu } from 'electron';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join, resolve, sep } from 'node:path';
 import fs from 'node:fs';
@@ -341,6 +341,12 @@ app.whenReady().then(() => {
   ipcMain.handle('job-resume', async (_e, id) => { const jid = jobId(id); refuseIfSession(jid); (await orch()).resumeJob(jid); driveTick(); return { ok: true }; });
   // Stopping the job also ends any interactive session on it (which frees its owner lock on exit).
   ipcMain.handle('job-kill', async (_e, id) => { const jid = jobId(id); for (const rid of sessionsOf(jid)) killRun(rid); (await orch()).killJob(jid); return { ok: true }; });
+  // Close a finished (or stopped) job: end any session, archive it, and it drops off the board.
+  ipcMain.handle('job-close', async (_e, id) => { const jid = jobId(id); for (const rid of sessionsOf(jid)) killRun(rid); (await orch()).archiveJob(jid); return { ok: true }; });
+  // The Prompt tab: read the task + any queued prompt, queue an edit, or send it to the current worker.
+  ipcMain.handle('job-prompt', async (_e, id) => { const jid = jobId(id); const run = (await engine('run.mjs')).load(jid); return { task: run.task, queued: (await orch()).queuedPrompt(jid) }; });
+  ipcMain.handle('job-prompt-queue', async (_e, id, text) => (await orch()).queuePrompt(jobId(id), typeof text === 'string' ? text : ''));
+  ipcMain.handle('job-prompt-send', async (_e, id, text) => { const jid = jobId(id); refuseIfSession(jid); const r = await (await orch()).sendPrompt(jid, typeof text === 'string' ? text : ''); driveTick(); return r; });
   ipcMain.handle('job-revive', async (_e, id) => { const jid = jobId(id); refuseIfSession(jid); (await orch()).reviveJob(jid); driveTick(); return { ok: true }; });
   ipcMain.handle('job-retry', async (_e, id) => { const jid = jobId(id); refuseIfSession(jid); (await orch()).retryJob(jid); driveTick(); return { ok: true }; });
   ipcMain.handle('job-rebudget', async (_e, id, budget) => { const jid = jobId(id); refuseIfSession(jid); (await orch()).reBudget(jid, budget); driveTick(); return { ok: true }; });
@@ -396,6 +402,16 @@ app.whenReady().then(() => {
     const r = (await orch()).startManaged(f, task.slice(0, 4000), { workflow, does, goal: typeof goal === 'string' ? goal : undefined, name: typeof name === 'string' ? name : undefined, budget: budget && typeof budget === 'object' ? budget : {}, guard: guardrails, capacityOptIn: !!capacityOptIn, standins: stand });
     driveTick();
     return r;
+  }));
+
+  // A native context menu for a job card: the renderer sends [{id,label}] (or {id:'-'} for a
+  // separator), the OS menu handles keyboard/Esc/edges, and the chosen id (or null) comes back.
+  ipcMain.handle('context-menu', async (_e, items) => new Promise((resolve) => {
+    const safe = (Array.isArray(items) ? items : []).filter((i) => i && typeof i.id === 'string').slice(0, 20);
+    if (!safe.length) { resolve(null); return; }
+    let done = false; const pick = (v) => { if (!done) { done = true; resolve(v); } };
+    const menu = Menu.buildFromTemplate(safe.map((i) => (i.id === '-' ? { type: 'separator' } : { label: String(i.label ?? i.id).slice(0, 80), click: () => pick(i.id) })));
+    menu.popup({ window: BrowserWindow.fromWebContents(_e.sender), callback: () => pick(null) });
   }));
 
   ipcMain.handle('run-input', (_e, id, data) => { if (typeof data !== 'string') return; runs.get(id)?.proc.write(data); });

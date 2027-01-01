@@ -196,6 +196,44 @@ export function reBudget(id, budget) {
   finally { release(h); }
 }
 
+// Close a job: end its worker, stop it, hide it from the board. The run dir and branch stay (nothing
+// is deleted), so clearing `archived` reopens it.
+export const archiveJob = (id) => { setControl(id, { archived: true, stop: true }); return stopWorkers(id); };
+
+// A person's steering prompt: queued in the Prompt tab (in the control file, never the task the
+// workers run), then sent to the current worker.
+export const queuedPrompt = (id) => control(id).queued ?? null;
+export function queuePrompt(id, text) { setControl(id, { queued: typeof text === 'string' ? text.slice(0, 8000) : null }); return { ok: true }; }
+// Replace the task every later step (reviewer included) works to, keeping the original once as task0.
+function setTask(id, text) { const f = dir('runs', id, 'task.json'); const rec = readJson(f); if (!rec) throw new Error(`no task ${id}`); writeAtomic(f, { ...rec, task: text, ...(rec.task0 === undefined ? { task0: rec.task } : {}) }); }
+const napMs = (ms) => new Promise((r) => { const t = setTimeout(r, ms); t.unref?.(); });
+// Send a (given or queued) prompt to the job's CURRENT worker now: stop the running worker, wait for
+// the driver to release the job, replace the task, record the send at the current step (which resets
+// the repeat counter), then clear the pause so the driver re-runs it. Returns {sent}, or {queued} if
+// the running worker does not free the job in time (it stays queued).
+export async function sendPrompt(id, text) {
+  const body = typeof text === 'string' ? text.trim() : '';
+  if (!body) throw new Error('The prompt is empty');
+  if (!isManaged(id)) throw new Error('Only a self-driving job takes a steering prompt');
+  queuePrompt(id, body);
+  pauseJob(id); // the driver must not grab the job between the stop and the resend
+  stopWorkers(id);
+  const freed = () => { const o = ownerOf(id); return (!o || holderGone(o)) && runnersOf(id).length === 0; };
+  for (const until = Date.now() + 20_000; Date.now() < until && !freed();) await napMs(150);
+  if (!freed()) return { queued: true };
+  let h; try { h = acquire(id); } catch { return { queued: true }; }
+  try {
+    const run = load(id);
+    const w = whereTo(run);
+    const at = w.end ? run.flow.steps.at(-1)?.id : w.at?.id;
+    setTask(id, body);
+    // Lazy import: a static one would pull flow.mjs into this module's init cycle and break startup.
+    try { if (at) { const { byPerson } = await import('./flow.mjs'); byPerson(load(id), { next: at }); } } catch { /* task is replaced; the driver re-runs the current step regardless */ }
+    setControl(id, { queued: null, paused: false, sent: new Date().toISOString() });
+  } finally { release(h); }
+  return { sent: true };
+}
+
 // ---- requests: a question, a permission, a sign-off — each bound to the job revision it was raised at ----
 const reqFile = (id, reqId) => dir('runs', id, `req-${reqId}.json`);
 export function requests(id, { all = false } = {}) {

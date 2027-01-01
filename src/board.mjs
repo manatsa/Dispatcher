@@ -6,6 +6,7 @@ import { home, load, alive, chunk } from './run.mjs';
 import { taskOf, WORDS as LABEL } from './tasks.mjs';
 import { clean, cleanLines } from './keys.mjs';
 import { signOf } from './pulse.mjs';
+import { whereTo } from './flow.mjs';
 import { isManaged, manageOf, control, requests, ownerOf, latched, blockReason, budgetBlock, retryable, doesFor, lastHandover, failedSeat } from './orchestrate.mjs';
 
 // One word per state, and the colour family a card wears. Kept here, not in the engine's core,
@@ -71,6 +72,14 @@ function card(t) {
     else if (['new', 'paused', 'done'].includes(base)) { label = 'Queued'; color = 'slate'; update = m?.goal ? `Goal: ${h(m.goal).slice(0, 160)}` : update; }
   }
 
+  // How far along the plan (0–100) for the card's five dots: by the position of the step the job is at
+  // in the workflow (a count would inflate on a loop), 100 at the end. No workflow = no plan = null.
+  let progress = null;
+  if (t.flow) {
+    try { const w = whereTo(t); const tot = t.flow.steps.length || 1; const i = w.end ? tot : t.flow.steps.findIndex((s) => s.id === w.at?.id); progress = w.end ? 100 : Math.min(100, Math.max(0, Math.round((i < 0 ? 0 : i) / tot * 100))); }
+    catch { const b = m?.budget?.steps; const used = t.steps.filter((s) => s.role !== 'person').length; progress = b ? Math.min(100, Math.round((used / b) * 100)) : null; }
+  }
+
   return {
     id: o.id,
     project: path.basename(t.project || '') || '(project)',
@@ -88,6 +97,7 @@ function card(t) {
     ask: o.ask ? h(o.ask).slice(0, 300) : null,
     steps: o.steps.map((s) => ({ title: s.title, role: s.role, worker: s.worker, ok: s.ok, running: !!s.running })),
     ahead: o.ahead.length,
+    progress,
     managed,
     drivable,
     driving,
@@ -117,6 +127,7 @@ export function cards() {
     const at = path.join(runs, id);
     try {
       if (!fs.existsSync(path.join(at, 'task.json'))) continue;
+      if (control(id).archived) continue; // a closed job is kept on disk but hidden from the board
       out.push(card(load(id)));
     } catch (e) {
       out.push({ id, project: '', projectPath: '', title: id, state: 'broken', label: 'Could not read', color: 'red', attention: true, update: h(e.message).slice(0, 200), worker: null, branch: null, since: null, verdict: null, ask: null, steps: [], ahead: 0, broken: true });

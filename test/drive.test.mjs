@@ -6,10 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf, claimHeadroom, capacityBlock, adopt, ownerOf, pauseJob, seatsOf } from '../src/orchestrate.mjs';
+import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf, claimHeadroom, capacityBlock, adopt, ownerOf, pauseJob, seatsOf, sendPrompt, archiveJob, queuedPrompt } from '../src/orchestrate.mjs';
 import { follow } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
-import { load, crew, workers } from '../src/run.mjs';
+import { load, crew, workers, start } from '../src/run.mjs';
 import { AGENTS } from '../src/agents.mjs';
 import { project, CLI } from './helpers.mjs';
 
@@ -59,6 +59,58 @@ test('the CLI "answer --next end" signs off a person-gate and the job ends, exit
   const card = cards().find((c) => c.id === id);
   assert.ok(['end', 'done'].includes(card.state), `the job should have finished after the sign-off, was ${card.state}`);
   assert.equal(ownerOf(id), null, 'the CLI released the owner lock after answering');
+});
+
+const card = (id) => cards().find((c) => c.id === id);
+
+test('a job\u2019s progress climbs with the plan and is 100 at the end; a job with no plan has none', async () => {
+  const { home, dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'a page on tea', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'ship' });
+  const p0 = card(id).progress;
+  assert.ok(typeof p0 === 'number' && p0 >= 0 && p0 <= 100, `progress should be a number, was ${p0}`);
+  await drive(id); // to the publish gate
+  const p1 = card(id).progress;
+  assert.ok(p1 > p0, `progress should climb with the plan: ${p0} -> ${p1}`);
+  const cli = fileURLToPath(new URL('../src/cli.mjs', import.meta.url));
+  spawnSync(process.execPath, [cli, 'answer', id, '--next', 'end', 'ship it'], { cwd: dir, env: { ...process.env, DISPATCHER_HOME: home }, encoding: 'utf8' });
+  assert.equal(card(id).progress, 100, 'at the end the whole plan is done');
+  // A plain job with no workflow has no plan, so no progress (the dots run as a loader).
+  const plain = start(dir, 'just say hi', {});
+  assert.equal(card(plain.id).progress, null, 'a job with no workflow has no progress');
+});
+
+test('closing a job hides it from the board but keeps it on disk', async () => {
+  const { dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'a page on tea', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'ship' });
+  await drive(id); // it now waits at the publish gate
+  assert.ok(card(id), 'the job is on the board before it is closed');
+  archiveJob(id);
+  assert.equal(card(id), undefined, 'a closed job is gone from the board');
+  assert.ok(fs.existsSync(path.join(load(id).at, 'task.json')), 'but the run is kept on disk');
+  assert.equal(control(id).archived, true);
+});
+
+test('Send Now replaces the task for every later step, and repeated sends still run', async () => {
+  // The writer records the prompt it was handed, so we can prove the new task reached the worker.
+  const { dir } = rig("fs.writeFileSync('page.txt',told);console.log('Wrote it\\nNext: read')", REVIEW);
+  const { id } = startManaged(dir, 'the old task', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'ship' });
+  const r = await sendPrompt(id, 'BUILD THE NEW THING');
+  assert.deepEqual(r, { sent: true });
+  const t = load(id);
+  assert.equal(t.task, 'BUILD THE NEW THING', 'the task the workers follow is replaced');
+  assert.equal(t.task0, 'the old task', 'the original task is kept as task0');
+  assert.equal(queuedPrompt(id), null, 'the queued prompt is cleared once sent');
+  assert.ok(!control(id).paused, 'the job is un-paused so the driver runs it again');
+  await drive(id); // the writer runs with the new task
+  const seen = fs.readFileSync(path.join(t.work, 'page.txt'), 'utf8');
+  assert.ok(seen.includes('BUILD THE NEW THING'), `the worker's prompt should carry the new task: ${seen.slice(0, 120)}`);
+  // Repeated sends on a job still at a worker step all take effect (each resets the repeat counter),
+  // and it then runs the latest — a person's send is never refused as "done too many times".
+  const j = startManaged(dir, 'first', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'ship' });
+  for (const n of [2, 3, 4, 5]) { const x = await sendPrompt(j.id, `TASK ${n}`); assert.deepEqual(x, { sent: true }, `send #${n} should go through`); }
+  assert.equal(load(j.id).task, 'TASK 5');
+  await drive(j.id);
+  assert.ok(fs.readFileSync(path.join(load(j.id).work, 'page.txt'), 'utf8').includes('TASK 5'), 'the worker runs with the latest sent task after repeated sends');
 });
 
 // The kill-switch gate for concurrent reviewers: a step done by two reviewers must stay as stoppable

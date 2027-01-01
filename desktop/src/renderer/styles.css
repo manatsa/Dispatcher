@@ -371,3 +371,28 @@ button:disabled { opacity: 0.5; cursor: default; }
   .job.live::before { opacity: 0; }
   .beat-live { box-shadow: 0 0 0 2px rgba(57,217,138,.4); }
 }
+
+/* Top actions lifted into the header, above the tabs */
+.top-actions { display: inline-flex; }
+.top-actions-inner { display: inline-flex; align-items: center; gap: 8px; }
+
+/* New-job / Workflows modal dialog */
+.modal { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); max-width: 560px; width: calc(100vw - 48px); max-height: calc(100vh - 80px); overflow: auto; }
+.modal::backdrop { background: rgba(0, 0, 0, 0.5); }
+
+/* Per-job drawer tabs (Activity / Prompt) and the Prompt pane */
+.drawer-tabs { display: flex; gap: 4px; margin: 6px 0 2px; }
+.prompt-pane { display: flex; flex-direction: column; gap: 8px; }
+.prompt-pane .actions { display: flex; align-items: center; gap: 10px; }
+
+/* Five progress dots on each card's footer */
+.job-foot { padding: 2px 12px 8px 34px; }
+.dots { display: inline-flex; gap: 6px; align-items: center; }
+.pdot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--dotc, var(--line)); background: transparent; box-sizing: border-box; }
+.pdot.fill { background: var(--dotc); }
+.pdot.flick { animation: pflick 0.9s steps(1, end) infinite; }
+.pdot.p1 { --dotc: #b01414; } .pdot.p2 { --dotc: #ef4444; } .pdot.p3 { --dotc: #f59e0b; } .pdot.p4 { --dotc: #facc15; } .pdot.p5 { --dotc: #22c55e; }
+@keyframes pflick { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0.2; } }
+.dots.loading .pdot { --dotc: var(--accent); border-color: var(--accent); animation: pload 1.5s ease-in-out infinite; }
+@keyframes pload { 0%, 100% { opacity: 0.2; background: transparent; } 40% { opacity: 1; background: var(--accent); } }
+@media (prefers-reduced-motion: reduce) { .pdot.flick, .dots.loading .pdot { animation: none; } .pdot.flick { opacity: 0.7; } }
