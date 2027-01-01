@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startManaged, drive, requests, blockReason, latch, killJob, survivors, clearStop, reviveJob, pickerFor, manageOf, resolve, control, guardCheck, raise, capacityOf, claimHeadroom, capacityBlock, adopt, ownerOf, pauseJob, seatsOf, sendPrompt, archiveJob, queuedPrompt } from '../src/orchestrate.mjs';
-import { follow } from '../src/flow.mjs';
+import { follow, NO_NEXT, RETRIES } from '../src/flow.mjs';
 import { cards } from '../src/board.mjs';
 import { load, crew, workers, start } from '../src/run.mjs';
 import { AGENTS } from '../src/agents.mjs';
@@ -44,6 +44,28 @@ test('a managed job drives itself through the workflow and stops where a person 
   const again = await drive(id);
   assert.ok(/Publish/.test(again.stop ?? ''), 'a waiting job should re-report the same gate');
   assert.equal(load(id).steps.length, before, 'a waiting job must not take another step');
+});
+
+test('a step that ends early (no handover line) is re-run a few times, and finishes without a person', async () => {
+  // The writer ends with no "Next:" line the first two times (an early exit), then finishes on the third.
+  const EARLY = "const n=(fs.existsSync('t')?+fs.readFileSync('t','utf8'):0)+1;fs.writeFileSync('t',String(n));if(n<3){console.log('I had a look around.')}else{fs.appendFileSync('page.txt','x');console.log('Wrote it\\nNext: read')}";
+  const { dir } = rig(EARLY, REVIEW);
+  const { id } = startManaged(dir, 'a page on tea', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'ship' });
+  const r = await drive(id);
+  const writes = load(id).steps.filter((s) => s.role === 'writer');
+  assert.equal(writes.filter((s) => s.why === NO_NEXT).length, 2, 'the two early exits were re-run automatically, not left for a person');
+  assert.ok(writes.some((s) => s.ok && s.next === 'read'), 'the third attempt finished and named the next step');
+  assert.ok(/Publish/.test(r.stop ?? ''), `after the retries the job drove on to the person gate: ${JSON.stringify(r)}`);
+});
+
+test('a step that never finishes is re-run only RETRIES times, then waits for the person (no endless loop)', async () => {
+  const NEVER = "console.log('I had a look around.')"; // no handover line, ever
+  const { dir } = rig(NEVER, REVIEW);
+  const { id } = startManaged(dir, 'a page on tea', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'ship' });
+  await drive(id);
+  const writes = load(id).steps.filter((s) => s.role === 'writer');
+  assert.equal(writes.length, RETRIES + 1, `the step ran the initial time plus RETRIES, then stopped, not forever: ${writes.length}`);
+  assert.ok(writes.every((s) => s.why === NO_NEXT), 'every attempt was the same early exit');
 });
 
 test('the CLI "answer --next end" signs off a person-gate and the job ends, exit 0, no lock held', async () => {

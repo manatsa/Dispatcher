@@ -7,7 +7,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { home, alive, lives, load, workers, start, stopRun } from './run.mjs';
 import { withPresets } from './who.mjs';
-import { follow, flowOf, whereTo, crewSize } from './flow.mjs';
+import { follow, flowOf, whereTo, crewSize, NO_NEXT, RETRIES } from './flow.mjs';
 import { AGENTS } from './agents.mjs';
 import { accounts, worst, FULL, askAccount } from './accounts.mjs';
 
@@ -585,6 +585,7 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),
     });
     let prevHand = JSON.stringify(lastHandover(id));
+    let early = 0; // how many times this drive re-ran a step that ended early (no handover line)
     let r = await follow(id, opts(picker));
     // Keep a job moving across a handover with no person in the loop: a seat that ran out partway through a
     // step (so the step failed), or one the capacity gate just reassigned (a 'full' reading before the step).
@@ -597,6 +598,9 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
       if (c.stop || c.paused) break; // a person stopped or paused it: leave it be
       if (r.failed) {
         if (r.failed.stopped) break; // a deliberately-stopped step is not an exhaustion
+        // A worker that ended its turn early — no handover line, nothing finished — is re-run a few times
+        // (its next prompt tells it to finish or to end with an Ask: line) before it waits for the person.
+        if (r.failed.why === NO_NEXT && !r.failed.timeout && early < RETRIES) { early += 1; r = await follow(id, opts(pickerFor(load(id)))); continue; }
         const name = failedSeat(r.failed);
         if (!name) break;
         await refreshAccounts(id, { force: [name] }).catch(() => {}); // re-ask THIS agent even if its pre-step reading was fresh: a quota it just spent won't show otherwise

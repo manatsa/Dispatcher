@@ -7,6 +7,8 @@ import { git, readInside } from './read.mjs';
 import { crew, lastLine, load, note, place, said, standing, step } from './run.mjs';
 
 const TIMES = 3; // the same step for one task: more of it means the plan is wrong, and not the work
+export const NO_NEXT = 'did not say which step comes next'; // a worker ended its turn without finishing or naming the next step
+export const RETRIES = 2; // a step that ends this way is re-run this many extra times before it waits for the person
 // One role for a step. With several, the page doesn't say whether each of them does it or any one, so a person starts those.
 // A step a worker can take: one role that edits or reviews, or two-or-more roles that ALL only read
 // (a crew of reviewers run at once). A multi-role step where any role would write is not auto-workable.
@@ -123,7 +125,7 @@ The task:
 
 ${run.task}${run.steps.filter((s) => s.answer).map((s) => `\n\nThe person was asked: ${s.question}\nand decided: ${s.answer}`).join('')}${run.steps.filter((s) => s.asked && !s.only).map((s) => `\n\nThe person told the ${s.role}: ${s.asked}`).join('')}${told(run)}${at.asks.length ? `\n\nIn this step a person decides: ${at.asks.join('; ')}. Where that applies and nothing above settles it, ask before you act.` : ''}${before(run.flow).length && (at.id === run.flow.steps[before(run.flow).length].id || !run.steps.some((s) => s.role !== 'person' && s.ok && s.next)) ? `\n\nWhoever gave you this task did what comes before this step: ${before(run.flow).join('. ')}. Where the task needs such a decision and nothing above says it was made, ask before you act.` : ''}
 
-Work in clear steps that can be followed: if you have a plan or to-do tool, lay out a short numbered plan before you start and keep it up to date as you finish each part, so progress can be measured.
+Work in clear steps that can be followed: if you have a plan or to-do tool, lay out a short numbered plan before you start and keep it up to date as you finish each part, so progress can be measured.${run.steps.some((s) => s.step === at.id && !s.ok && s.why === NO_NEXT) ? '\n\nYou have ended this step before without finishing it or naming the next step. Finish it this time. If you truly cannot, end with an "Ask:" line saying exactly what you need from the person — never stop without one of the lines below.' : ''}
 
 Your last message is the handover for the next worker, who knows only that: what is done or found, with lines, what you ran and what it printed, and what is open. You must end it with one last line, exactly one of these:
 ${at.next.map((n) => `Next: ${n.to}${n.when ? `   (${n.when})` : ''}`).join('\n')}
@@ -139,7 +141,7 @@ const way = (at) => (text) => {
   const line = lastLine(text);
   const ask = /^ask: *(\S.*)$/i.exec(line)?.[1];
   const next = /^next: *([\p{L}\p{N} -]+?)\.?$/iu.exec(line)?.[1].toLowerCase().replace(/ +/g, '-');
-  return ask ? { ask } : at.next.some((n) => n.to === next) ? { next } : { why: 'did not say which step comes next' };
+  return ask ? { ask } : at.next.some((n) => n.to === next) ? { next } : { why: NO_NEXT };
 };
 
 /** Whether a step was a review: done by a role that reviews, and it changed nothing. */
