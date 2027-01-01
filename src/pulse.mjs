@@ -19,14 +19,14 @@ const had = new Map(); // what stood in a report is worked out again only when t
 /** The newest of what an agent reported into a file. One line alone can be longer than the end that is read, and then more is read. */
 export function newestOf(file, agent, folder) {
   let now;
-  try { const s = written(file); now = `${s.size}:${s.mtimeMs}`; } catch { return { items: [], live: '', some: false, error: null, done: false }; } // it has just begun
+  try { const s = written(file); now = `${s.size}:${s.mtimeMs}`; } catch { return { items: [], live: '', some: false, error: null, done: false, plan: null }; } // it has just begun
   if (had.get(file)?.now === now) return had.get(file).of;
-  let of = { items: [], live: '', some: false, error: null, done: false };
+  let of = { items: [], live: '', some: false, error: null, done: false, plan: null };
   for (const most of [400_000, 4_000_000, 32_000_000]) {
     let text = '';
     try { text = tail(file, most); } catch { /* it is gone again */ }
-    const { items, live, error, done } = answerOf(agent, text, folder);
-    of = { items: items.slice(-200), live, some: text.length > 0, error: error ?? null, done: !!done };
+    const { items, live, error, done, plan } = answerOf(agent, text, folder);
+    of = { items: items.slice(-200), live, some: text.length > 0, error: error ?? null, done: !!done, plan: plan ?? null };
     if (items.length || Buffer.byteLength(text) < most) break;
   }
   had.delete(file); had.set(file, { now, of });

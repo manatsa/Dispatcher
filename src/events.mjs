@@ -37,6 +37,8 @@ function wanted({ tool_name: tool, tool_input: i = {} }) {
   if (tool === 'WebFetch') { let host = ''; try { host = new URL(i.url).hostname; } catch { /* no address */ } return { what: `Read pages of ${host || 'the web'}`, rule: /^[a-z0-9.-]+$/.test(host) ? `WebFetch(domain:${host})` : null }; }
   return { what: clean(`${tool ?? 'A tool'} ${words(i.file_path ?? i.description ?? '')}`).trim(), rule: null };
 }
+// A worker's to-do list, newest wins, as done-out-of-total, so progress within a step can be measured.
+const planOf = (todos) => (Array.isArray(todos) && todos.length ? { done: todos.filter((x) => x?.status === 'completed' || x?.status === 'done').length, total: todos.length } : null);
 const PARSE = {
   'claude-code'(d, a, folder) {
     if (d.session_id) a.session = d.session_id;
@@ -45,7 +47,7 @@ const PARSE = {
     if (d.type === 'stream_event' && d.event?.delta?.type === 'text_delta') a.live += d.event.delta.text;
     if (d.type === 'assistant') for (const c of d.message?.content ?? []) {
       if (c.type === 'text') { a.items.push({ kind: 'text', text: answer(c.text) }); a.live = ''; }
-      if (c.type === 'tool_use') a.items.push({ ...doing(c.name, c.input ?? {}, folder), id: c.id, state: 'running' });
+      if (c.type === 'tool_use') { a.items.push({ ...doing(c.name, c.input ?? {}, folder), id: c.id, state: 'running' }); if (c.name === 'TodoWrite') { const pl = planOf(c.input?.todos); if (pl) a.plan = pl; } }
     }
     if (d.type === 'user') for (const c of Array.isArray(d.message?.content) ? d.message.content : []) { const at = c.type === 'tool_result' && a.items.find((x) => x.id === c.tool_use_id); if (at) at.state = c.is_error ? 'failed' : 'done'; }
     if (d.type === 'rate_limit_event') for (const [k, w] of Object.entries(d.rate_limit_info?.unifiedWindows ?? {})) a.limits[k] = { used: Math.round((w.utilization ?? 0) * 100), resets: w.resetsAt ? new Date(w.resetsAt * 1000).toISOString() : null };
@@ -75,7 +77,7 @@ const PARSE = {
     if (d.sessionID) a.session = d.sessionID;
     const p = d.part ?? {};
     if (d.type === 'text') a.items.push({ kind: 'text', text: answer(p.text) });
-    if (d.type === 'tool_use') a.items.push({ ...used(p.tool, p.state?.input ?? {}, folder), id: p.callID ?? p.id, state: p.state?.status === 'error' ? 'failed' : 'done' });
+    if (d.type === 'tool_use') { a.items.push({ ...used(p.tool, p.state?.input ?? {}, folder), id: p.callID ?? p.id, state: p.state?.status === 'error' ? 'failed' : 'done' }); if (p.tool === 'todowrite') { const pl = planOf(p.state?.input?.todos); if (pl) a.plan = pl; } }
     if (d.type === 'step_finish' && p.reason !== 'tool-calls') a.done = true;
     if (d.type === 'error') a.error = tidy(d.error?.data?.message ?? d.error?.message ?? d.message ?? d.error?.name) || 'It ended with an error';
   },
@@ -95,9 +97,9 @@ const PARSE = {
 export const canRead = (id) => !!PARSE[id];
 /** One answer, from what the agent reported so far: its steps and words in order, what is being written now, and what is left of the plan. */
 export function answerOf(agent, text, folder = '') {
-  const a = { items: [], wants: [], live: '', session: null, limits: {}, done: false, error: null, hint: '' };
+  const a = { items: [], wants: [], live: '', session: null, limits: {}, done: false, error: null, hint: '', plan: null };
   for (const l of text.split('\n')) { const d = l && json(l); if (d && typeof d === 'object') try { PARSE[agent]?.(d, a, folder); } catch { /* a line in a form we don't know */ } }
   // Whatever an agent sent, only words go on to the screen.
   const items = a.items.map((i) => ({ ...i, ...Object.fromEntries(['what', 'file'].filter((k) => k in i).map((k) => [k, words(i[k])])) }));
-  return { ...a, items, ran: typeof a.ran === 'string' ? clean(a.ran).slice(0, 80) : null, final: answer(a.final ?? items.findLast((i) => i.kind === 'text')?.text), session: typeof a.session === 'string' ? a.session : null, live: answer(a.live) };
+  return { ...a, items, ran: typeof a.ran === 'string' ? clean(a.ran).slice(0, 80) : null, final: answer(a.final ?? items.findLast((i) => i.kind === 'text')?.text), plan: a.plan ?? null, session: typeof a.session === 'string' ? a.session : null, live: answer(a.live) };
 }

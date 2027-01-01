@@ -60,6 +60,17 @@ test('OpenCode: it is done at the last step only, and an error keeps its words',
   assert.equal(answerOf('opencode', lines({ type: 'error', error: { name: 'ProviderAuthError', data: { message: 'Sign in first' } } })).error, 'Sign in first');
 });
 
+test('a worker to-do list becomes progress as done out of total, newest list winning', () => {
+  const todo = (tool, todos) => ({ type: 'tool_use', part: { callID: 't', tool, state: { status: 'completed', input: { todos } } } });
+  const first = [{ content: 'a', status: 'in_progress' }, { content: 'b', status: 'pending' }, { content: 'c', status: 'pending' }];
+  const later = [{ content: 'a', status: 'completed' }, { content: 'b', status: 'completed' }, { content: 'c', status: 'in_progress' }];
+  assert.deepEqual(answerOf('opencode', lines(todo('todowrite', first), todo('todowrite', later)), '/p').plan, { done: 2, total: 3 });
+  // Claude Code's TodoWrite carries the same shape through a different event.
+  const cc = (todos) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'TodoWrite', input: { todos } }] } });
+  assert.deepEqual(answerOf('claude-code', lines(cc(later))).plan, { done: 2, total: 3 });
+  assert.equal(answerOf('opencode', lines({ type: 'text', part: { text: 'no plan here' } })).plan, null);
+});
+
 test('Antigravity: pieces of an answer, a command, and an end that failed', () => {
   const step = (n, step_type, state, more) => ({ event: 'step_update', step_update: { conversation_id: 'c1', step_index: n, step_type, state, ...more } });
   const said = [{ event: 'init', conversation_id: 'c1', init: {} }, step(0, 'user_input', 'DONE'), step(1, 'tool', 'ACTIVE', { tool_name: 'run_command', tool_info: { parameters: { CommandLine: 'ls' } } }), step(1, 'tool', 'DONE', { tool_name: 'run_command', tool_info: { parameters: { CommandLine: 'ls' } } }), step(2, 'agent_response', 'ACTIVE', { text_delta: 'app' })];

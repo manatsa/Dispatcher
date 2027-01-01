@@ -94,9 +94,6 @@ export function whereTo({ flow, steps: all }) {
   if (at.gate && !(last?.role === 'person' && last.step === id)) return { at, stop: `"${at.title}" uses something a person decides about first${asks}. "--next ${id}" is that person's yes` };
   const since = steps.slice(steps.findLastIndex((s) => s.role === 'person' || s.asked) + 1);
   if (since.filter((s) => s.ok && s.next && s.step === id).length >= TIMES) return { at, stuck: true, stop: `"${at.title}" was done ${TIMES} times and is still not through. Look at the plan before you go on` };
-  // A step that keeps ending early — no handover line, nothing finished — is retried, but only so many
-  // times: past the cap it waits for the person instead of failing for good or retrying without end.
-  if (since.filter((s) => s.role !== 'person' && !s.ok && !s.ask && s.step === id).length >= TIMES) return { at, stuck: true, stop: `The ${at.by.join(', ')} ended "${at.title}" ${TIMES} times without finishing or saying what comes next. Look at the task or the agent before going on` };
   return { at };
 }
 

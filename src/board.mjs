@@ -48,20 +48,21 @@ function heartbeats(t, now, driving) {
       const rec = k !== null ? recs.get(k) : null;
       // A structured-output worker's own error event (e.g. its tokens ran out) — never a text scan. Read
       // only when a member has a `.out`, so a clean exit 0 that also REPORTED an error still reads failed.
-      const reported = () => { if (!speaks) return null; try { return newestOf(path.join(t.at, k === null ? `${now.n}.out` : `${now.n}.${k}.out`), speaks, t.work).error; } catch { return null; } };
+      const out = () => { if (!speaks) return null; try { return newestOf(path.join(t.at, k === null ? `${now.n}.out` : `${now.n}.${k}.out`), speaks, t.work); } catch { return null; } };
       if (rec) { // this member has already ended, while the joined step runs on
-        const err = reported();
+        const err = out()?.error;
         const bad = rec.timeout ? 'ran out of time' : rec.error ? line(rec.error) : (rec.code ?? rec.signal) !== 0 ? `ended with code ${rec.code ?? rec.signal}${err ? `: ${line(err)}` : ''}` : err ? `ended with an error: ${line(err)}` : '';
         return { name, k, status: bad ? 'failed' : 'done', quietMin: 0, ...(bad ? { reason: bad } : {}) };
       }
       // Still running. A structured-output worker may REPORT an error and keep going (agents retry), so
       // this is read from its own events (never a text scan) and shown as "error", not "failed", until it ends.
-      const err = reported();
+      const o = out();
+      const err = o?.error;
       const reason = err ? line(err) : null;
       const sign = signOf(t.at, k === null ? now.n : `${now.n}.${k}`, now.began);
       const age = Date.now() - sign;
       const status = reason ? 'error' : age < GREEN_MS ? 'live' : 'quiet';
-      return { name, k, status, quietMin: status === 'quiet' ? Math.floor(age / 60_000) : 0, ...(reason ? { reason } : {}) };
+      return { name, k, status, quietMin: status === 'quiet' ? Math.floor(age / 60_000) : 0, ...(o?.plan ? { plan: o.plan } : {}), ...(reason ? { reason } : {}) };
     });
   }
   return driving ? [{ name: 'Dispatcher', status: 'live', self: true }] : []; // between steps: Dispatcher's own pulse while it drives
@@ -107,8 +108,13 @@ function card(t) {
   // How far along the plan (0–100) for the card's five dots: by the position of the step the job is at
   // in the workflow (a count would inflate on a loop), 100 at the end. No workflow = no plan = null.
   let progress = null;
+  // How far the worker is through its own to-do list this step (done/total), so the dots advance mid-step.
+  const stepFrac = () => {
+    if (!now?.running || now.crew?.length || !now.speaks || !t.at) return 0;
+    try { const pl = newestOf(path.join(t.at, `${now.n}.out`), now.speaks, t.work).plan; return pl && pl.total ? Math.min(1, pl.done / pl.total) : 0; } catch { return 0; }
+  };
   if (t.flow) {
-    try { const w = whereTo(t); const tot = t.flow.steps.length || 1; const i = w.end ? tot : t.flow.steps.findIndex((s) => s.id === w.at?.id); progress = w.end ? 100 : Math.min(100, Math.max(0, Math.round((i < 0 ? 0 : i) / tot * 100))); }
+    try { const w = whereTo(t); const tot = t.flow.steps.length || 1; const i = w.end ? tot : t.flow.steps.findIndex((s) => s.id === w.at?.id); progress = w.end ? 100 : Math.min(100, Math.max(0, Math.round(((i < 0 ? 0 : i) + stepFrac()) / tot * 100))); }
     catch { const b = m?.budget?.steps; const used = t.steps.filter((s) => s.role !== 'person').length; progress = b ? Math.min(100, Math.round((used / b) * 100)) : null; }
   }
 

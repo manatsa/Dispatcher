@@ -164,7 +164,7 @@ function ActivityView({ job }) {
     else sections.push({ n: s.n, k: null, name: s.worker, role: s.role, title: s.title, running: s.running, stopped: s.stopped, ok: s.ok, why: s.why });
   }
   const statusOf = (x) => {
-    if (x.running) { const b = beatFor(x.k); if (b?.status === 'failed') return { cls: 'bad', text: `failed — ${b.reason || x.why || 'see the log'}` }; if (b?.status === 'error') return { cls: 'warn', text: `reported an error — ${b.reason}` }; if (b?.status === 'done') return { cls: 'ok', text: 'finished its turn' }; if (b?.status === 'quiet') return { cls: 'warn', text: `quiet ${b.quietMin || '<1'} min` }; return { cls: 'run', text: 'working' }; }
+    if (x.running) { const b = beatFor(x.k); const p = b?.plan ? ` · ${b.plan.done}/${b.plan.total} done` : ''; if (b?.status === 'failed') return { cls: 'bad', text: `failed — ${b.reason || x.why || 'see the log'}` }; if (b?.status === 'error') return { cls: 'warn', text: `reported an error — ${b.reason}` }; if (b?.status === 'done') return { cls: 'ok', text: 'finished its turn' }; if (b?.status === 'quiet') return { cls: 'warn', text: `quiet ${b.quietMin || '<1'} min${p}` }; return { cls: 'run', text: `working${p}` }; }
     if (x.stopped) return { cls: '', text: 'stopped' }; // a person or the kill switch stopped it — not a failure
     return x.ok ? { cls: 'ok', text: 'done' } : { cls: 'bad', text: x.why ? `failed — ${x.why}` : 'failed' };
   };
@@ -174,7 +174,8 @@ function ActivityView({ job }) {
   const groups = [];
   const byAgent = new Map();
   for (const s of sections) {
-    const gk = `${s.role}|${s.name}|${s.k ?? '_'}`;
+    const gk = `${s.role}|${s.name}|${s.title ?? ''}|${s.k ?? '_'}`; // same agent + same step title = retries; different steps stay apart
+
     let g = byAgent.get(gk);
     if (!g) { g = { gk, attempts: [] }; byAgent.set(gk, g); groups.push(g); }
     g.attempts.push(s);

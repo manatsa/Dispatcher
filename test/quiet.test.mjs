@@ -32,7 +32,7 @@ test('the last sign is the newest write, never before the beginning, and a file 
   write(path.join(dir, '1.err'), 'x', now - MIN);
   assert.equal(signOf(dir, 1, at(3)), now - MIN);
   assert.equal(signOf(dir, 1, undefined), now - MIN);
-  assert.deepEqual(newestOf(path.join(dir, 'none'), 'codex', '/p'), { items: [], live: '', some: false, error: null, done: false });
+  assert.deepEqual(newestOf(path.join(dir, 'none'), 'codex', '/p'), { items: [], live: '', some: false, error: null, done: false, plan: null });
   fs.rmSync(dir, { recursive: true });
 });
 
