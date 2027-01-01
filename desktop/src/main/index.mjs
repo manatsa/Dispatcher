@@ -8,6 +8,7 @@ import { asFolder } from './lib.mjs';
 import { readPrefs, setPref } from './prefs.mjs';
 import { classify, commit, commitPlan, initRepo, jobFolder, repoOf } from './readiness.mjs';
 import { addWorkflow, homeOf, listWorkflows, saveWorkflow, templateList } from './workflow.mjs';
+import { gateFor } from './gate.mjs';
 import { takeOver } from './handoff.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -396,6 +397,14 @@ app.whenReady().then(() => {
     byPerson(run, { answer: typeof answer === 'string' ? answer.slice(0, 4000) : undefined, next: typeof next === 'string' ? next : undefined });
     driveTick();
     return { ok: true };
+  });
+  // A self-driving job parked at a person step (no worker to wait on, no request raised): the step and
+  // the routes the person can send it down, so the drawer can offer them. null when it is not at a gate.
+  ipcMain.handle('job-gate', async (_e, id) => {
+    jobId(id);
+    const { whereTo } = await engine('flow.mjs');
+    const run = (await engine('run.mjs')).load(id);
+    return gateFor(run, whereTo);
   });
   ipcMain.handle('job-adopt', async (_e, id, goal, budget) => {
     const jid = jobId(id); refuseIfSession(jid);

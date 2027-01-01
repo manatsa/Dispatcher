@@ -352,6 +352,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 .req { background: rgba(226,162,59,.1); border: 1px solid var(--ask); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
 .req-text { font-size: 13px; color: var(--text); }
 .req-acts, .row-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.gate { background: rgba(226,162,59,.1); border: 1px solid var(--ask); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+.gate-why { font-size: 13px; color: var(--text); }
+.gate-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .ask-box { display: flex; gap: 8px; }
 .ask-box input { flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font: inherit; }
 .ask-box input:focus { outline: none; border-color: var(--accent); }

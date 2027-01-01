@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('dispatcher', {
   resumeAll: () => ipcRenderer.invoke('resume-all'),
   jobAnswer: (id, reqId, decision, revision) => ipcRenderer.invoke('job-answer', id, reqId, decision, revision),
   jobSay: (id, answer, next) => ipcRenderer.invoke('job-say', id, answer, next),
+  jobGate: (id) => ipcRenderer.invoke('job-gate', id),
   jobAdopt: (id, goal, budget) => ipcRenderer.invoke('job-adopt', id, goal, budget),
   workflows: (folder) => ipcRenderer.invoke('workflows', folder),
   workflowTemplates: () => clean(ipcRenderer.invoke('workflow-templates')),

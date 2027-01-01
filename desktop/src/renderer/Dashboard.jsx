@@ -303,11 +303,31 @@ function JobControls({ job }) {
           <button className="pick" disabled={busy}>Self-drive</button>
         </form>
       )}
+      {job.managed && !job.requests?.length && !job.ask && (job.state === 'waits' || (job.state === 'end' && job.goal)) && <GateActions job={job} />}
       <div className="row-acts">
         {actionsFor(job).map((a) => (
           <button key={a.id} className={a.cls ?? ''} disabled={busy} onClick={() => run(a.fn)}>{a.label}</button>
         ))}
       </div>
+    </div>
+  );
+}
+
+// A self-driving job parked at a person step shows no worker question and no request: it is waiting for
+// the person to decide where it goes next. Offer the step's routes as buttons (and a finish), so the job
+// advances from the dashboard instead of needing the CLI. jobSay(id, undefined, next) records the choice.
+function GateActions({ job }) {
+  const [gate, setGate] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+  useEffect(() => { let on = true; api.jobGate(job.id).then((g) => { if (on) setGate(g); }).catch(() => {}); return () => { on = false; }; }, [job.id, job.state, job.revision]);
+  if (!gate) return null;
+  const go = (next) => { setErr(null); setBusy(true); api.jobSay(job.id, undefined, next).catch((e) => setErr(String(e.message ?? e))).finally(() => setBusy(false)); };
+  return (
+    <div className="gate">
+      <div className="gate-why"><strong>{gate.title}</strong> — {gate.why}</div>
+      {err && <p className="error">{err}</p>}
+      <div className="gate-acts">{gate.options.map((o) => <button key={o.to} className="pick" disabled={busy} onClick={() => go(o.to)}>{o.label}</button>)}</div>
     </div>
   );
 }
