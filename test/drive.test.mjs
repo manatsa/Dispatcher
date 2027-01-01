@@ -58,6 +58,19 @@ test('a step that ends early (no handover line) is re-run a few times, and finis
   assert.ok(/Publish/.test(r.stop ?? ''), `after the retries the job drove on to the person gate: ${JSON.stringify(r)}`);
 });
 
+test('a worker whose command disappears raises a stuck request, not a silent retry loop', async () => {
+  const { home, dir } = rig(WRITE, REVIEW);
+  const { id } = startManaged(dir, 'a page on tea', { workflow: 'page', does: { writer: 'w', editor: 'w' }, goal: 'ship' });
+  // The worker stays in workers.json, but its command is now gone (uninstalled / moved).
+  fs.writeFileSync(path.join(home, 'workers.json'), JSON.stringify({ workers: [{ name: 'w', command: '/no/such/worker-xyz', run: { builder: ['-e', '1', '{task}'], reviewer: ['-e', '1', '{task}'] } }] }));
+  await drive(id);
+  const reqs = requests(id);
+  const stuck = reqs.find((q) => q.kind === 'stuck');
+  assert.ok(stuck, `no stuck request was raised: ${JSON.stringify(reqs)}`);
+  assert.match(stuck.text, /cannot start/);
+  assert.ok(cards().find((x) => x.id === id).blocked, 'the stuck job must be blocked so the 4s driver skips it instead of re-running the same step forever');
+});
+
 test('a step that never finishes is re-run only RETRIES times, then waits for the person (no endless loop)', async () => {
   const NEVER = "console.log('I had a look around.')"; // no handover line, ever
   const { dir } = rig(NEVER, REVIEW);

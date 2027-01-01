@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { home, alive, lives, load, workers, start, stopRun } from './run.mjs';
+import { home, alive, lives, load, workers, start, stopRun, installed } from './run.mjs';
 import { withPresets } from './who.mjs';
 import { follow, flowOf, whereTo, crewSize, NO_NEXT, RETRIES } from './flow.mjs';
 import { AGENTS } from './agents.mjs';
@@ -347,6 +347,16 @@ export function guardCheck(id, worker) {
   return askPermission(id, worker, ask, (w, cs) => `Let "${w.name}" ${cs.join(', ')}?`);
 }
 
+// A worker whose command is gone (uninstalled, or now only inside the project) cannot start. Without this
+// the spawn throws before any step is recorded, and a self-driving owner re-runs the same step every few
+// seconds with nothing on the card — a silent loop. Raise a durable 'stuck' instead, like guardCheck, so
+// the board shows why and the driver leaves it be until the person fixes the command and revives.
+export function startableCheck(id, worker) {
+  const run = load(id);
+  try { installed(worker, [run.work, run.project].filter(Boolean)); return null; }
+  catch (e) { raise(id, { kind: 'stuck', worker: worker.name, text: `"${worker.name}" cannot start: ${e.message}. Install it or fix the worker's command, then revive.` }); return 'cannot start'; }
+}
+
 const grantRe = /^(grant|allow|yes)/i;
 // Raise or await a worker-scoped permission for a set of classes. One tested grant/deny/revive path,
 // shared by guardrail 'ask' classes and by unknown-capacity. A grant/denial is bound to {revision,
@@ -579,7 +589,7 @@ export async function drive(id, { cap = 4, tell = () => {}, pick } = {}) {
       pick: p,
       tell,
       owner: h.gen, // only this owner may step a managed job; the guard in step() enforces it
-      permit: (worker) => { for (const w of Array.isArray(worker) ? worker : [worker]) { const g = guardCheck(id, w); if (g) return g; } return capacityBlock(id, worker); }, // guardrails for every worker first, then account capacity; the crew's budget is counted by budgetBlock at the gate
+      permit: (worker) => { for (const w of Array.isArray(worker) ? worker : [worker]) { const s = startableCheck(id, w); if (s) return s; const g = guardCheck(id, w); if (g) return g; } return capacityBlock(id, worker); }, // a worker that cannot start, then guardrails for every worker, then account capacity; the crew's budget is counted by budgetBlock at the gate
       ready: () => refreshAccounts(id).catch(() => {}), // refresh stale account readings before each step, so a metered agent is measured rather than stalled
       capMinutes: (run) => { const b = manageOf(id)?.budget; return b?.minutes ? Math.max(1, b.minutes - run.steps.reduce((t, s) => t + (s.seconds ?? 0), 0) / 60) : undefined; },
       gate: (run) => (renew(h) ? blockReason(id, run) : 'lost ownership'),
